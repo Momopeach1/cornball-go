@@ -14,13 +14,13 @@ A terminal-based roguelike game built with [Gruid](https://codeberg.org/anaseto/
 ## Building
 
 ```bash
-go build -o cornball
+go build -tags=sdl
 ```
 
 ## Running
 
 ```bash
-./cornball
+go run -tags=sdl .
 ```
 
 ## Controls
