@@ -25,8 +25,8 @@ func getTileDrawer() (*TileDrawer, error) {
 	}
 	// We retrieve a font face.
 	face, err := opentype.NewFace(font, &opentype.FaceOptions{
-		Size: 24,
-		DPI:  72,
+		Size: 16,
+		DPI:  96,
 	})
 	if err != nil {
 		return nil, err

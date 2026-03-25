@@ -28,3 +28,8 @@ const (
 	Ground
 	Explored rl.Cell = 0b10
 )
+
+const (
+	ScreenWidth  = 90
+	ScreenHeight = 24
+)
