@@ -300,6 +300,12 @@ func (m *Game) passable(p gruid.Point) bool {
 	if unit == constants.Wall {
 		return false
 	}
+	// Prevent entities (especially monsters) from moving onto tiles already
+	// occupied by a monster, so MonsterPositions remains a one-monster-per-tile
+	// index and is not silently overwritten.
+	if _, occupied := m.MonsterPositions[p]; occupied {
+		return false
+	}
 	return true
 }
 
