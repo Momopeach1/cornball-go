@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	gd := gruid.NewGrid(constants.MapWidth, constants.MapHeight)
+	gd := gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
 	pr := paths.NewPathRange(gd.Bounds())
 	m := models.NewGame(gd, pr)
 	framebuf := &bytes.Buffer{} // for compressed recording
@@ -37,7 +37,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	gd = gruid.NewGrid(constants.MapWidth, constants.MapHeight)
+	gd = gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
 	rep := ui.NewReplay(ui.ReplayConfig{
 		Grid:         gd,
 		FrameDecoder: fd,

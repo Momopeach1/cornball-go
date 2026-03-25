@@ -30,6 +30,6 @@ const (
 )
 
 const (
-	MapWidth  = 90
-	MapHeight = 24
+	ScreenWidth  = 90
+	ScreenHeight = 24
 )
