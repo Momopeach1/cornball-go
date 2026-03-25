@@ -17,10 +17,12 @@ func init() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	ts := t.TileSize()
+	log.Printf("TileSize=%dx%d", ts.X, ts.Y)
 	dr := sdl.NewDriver(sdl.Config{
 		TileManager: t,
 	})
-	//dr.SetScale(2.0, 2.0)
+	dr.SetScale(1.0, 1.0)
 	dr.PreventQuit()
 	driver = dr
 }

@@ -46,3 +46,10 @@ func FindRandomWalkablePosition(mapgd rl.Grid, rand *rand.Rand) gruid.Point {
 		}
 	}
 }
+
+func Max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

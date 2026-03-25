@@ -11,29 +11,35 @@ import (
 type Monster struct {
 	Pos         gruid.Point
 	LastSeenPos gruid.Point // New: Last position where this monster was visible
+	Seen        bool        // New: Whether the monster has been seen by the player
 	Type        string      // e.g., "goblin"
 	Color       gruid.Color
-	HP          int // Health
-	Atk         int // Attack power
-	Def         int // Defense
+	Xp          int      // Experience points awarded when defeated
+	LootTable   []string // Possible loot drops
+	HP          int      // Health
+	Atk         int      // Attack power
+	Def         int      // Defense
 }
 
 // NewMonster creates a monster at provided position
 func NewMonster(pos gruid.Point, mapgd rl.Grid) *Monster {
 	// For simplicity, we create a goblin with fixed stats
 	return &Monster{
-		Pos:  pos,
-		Type: "goblin",
-		HP:   10,
-		Atk:  3,
-		Def:  0,
+		Pos:         pos,
+		LastSeenPos: pos,
+		Type:        "Goblin",
+		HP:          10,
+		Atk:         3,
+		Def:         1,
+		Xp:          2,
+		LootTable:   []string{"Gold Coin", "Health Potion"},
 	}
 }
 
 // Update handles the monster's AI and movement.
 func (m *Monster) Update(game *Game) {
 	// Simple AI: If close to player, move toward them; else, random move
-	if utils.Distance(m.Pos, game.PlayerPos) <= 5 { // Hunt range (adjust as needed)
+	if utils.Distance(m.Pos, game.Player.Pos) <= 5 { // Hunt range (adjust as needed)
 		m.moveTowardPlayer(game)
 	} else {
 		m.randomMove(game)
@@ -56,10 +62,10 @@ func (m *Monster) moveTowardPlayer(game *Game) {
 		return true // Player pos is passable here
 	}
 
-	path := game.Pr.JPSPath(nil, m.Pos, game.PlayerPos, monsterPassable, false)
+	path := game.Pr.JPSPath(nil, m.Pos, game.Player.Pos, monsterPassable, false)
 	if len(path) > 1 {
 		newPos := path[1] // Next step in path
-		if game.Grid.Contains(newPos) && game.passable(newPos) {
+		if game.Mapgd.Contains(newPos) && game.passable(newPos) {
 			game.updateMonsterPosition(m, newPos) // Update position via Game
 		}
 	}
@@ -78,7 +84,7 @@ func (m *Monster) randomMove(game *Game) {
 	})
 	for _, dir := range directions {
 		newPos := m.Pos.Add(dir)
-		if game.Grid.Contains(newPos) && game.passable(newPos) {
+		if game.Mapgd.Contains(newPos) && game.passable(newPos) {
 			game.updateMonsterPosition(m, newPos) // Update position via Game
 			break
 		}

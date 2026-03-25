@@ -28,3 +28,8 @@ const (
 	Ground
 	Explored rl.Cell = 0b10
 )
+
+const (
+	MapWidth  = 90
+	MapHeight = 24
+)
