@@ -446,7 +446,10 @@ func (m *Game) drawTextLine(y int, text string, maxWidth int) {
 		if x >= maxWidth {
 			break
 		}
-		m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: r})
+		p := gruid.Point{X: x, Y: y}
+		cell := m.Grid.At(p)
+		cell.Rune = r
+		m.Grid.Set(p, cell)
 		x++
 	}
 }
@@ -460,7 +463,10 @@ func (m *Game) drawTextAt(x, y int, text string, maxWidth int) {
 		if dx >= maxWidth {
 			break
 		}
-		m.Grid.Set(gruid.Point{X: x + dx, Y: y}, gruid.Cell{Rune: r})
+		p := gruid.Point{X: x + dx, Y: y}
+		cell := m.Grid.At(p)
+		cell.Rune = r
+		m.Grid.Set(p, cell)
 		dx++
 	}
 }
