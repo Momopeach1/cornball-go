@@ -30,10 +30,9 @@ type Game struct {
 }
 
 // NewGame creates and initializes a new Game instance.
-func NewGame(gd gruid.Grid, pr *paths.PathRange) *Game {
+func NewGame(gd gruid.Grid) *Game {
 	g := &Game{
 		Grid: gd,
-		Pr:   pr,
 	}
 	g.InitializeMap() // Call the initialization method here
 	return g

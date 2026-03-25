@@ -7,7 +7,6 @@ import (
 	"log"
 
 	"codeberg.org/anaseto/gruid"
-	"codeberg.org/anaseto/gruid/paths"
 	"codeberg.org/anaseto/gruid/ui"
 	"github.com/Momopeach1/cornball-go/game/constants"
 	"github.com/Momopeach1/cornball-go/game/models"
@@ -15,8 +14,7 @@ import (
 
 func main() {
 	gd := gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
-	pr := paths.NewPathRange(gd.Bounds())
-	m := models.NewGame(gd, pr)
+	m := models.NewGame(gd)
 	framebuf := &bytes.Buffer{} // for compressed recording
 
 	// define new application
