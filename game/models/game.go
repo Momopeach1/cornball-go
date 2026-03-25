@@ -412,7 +412,7 @@ func (m *Game) drawMessageLog() {
 	}
 
 	total := len(m.Messages)
-	maxScroll := utils.Max(0, total-contentRows)
+	maxScroll := max(0, total-contentRows)
 	if m.LogScroll > maxScroll {
 		m.LogScroll = maxScroll
 	}
@@ -560,7 +560,7 @@ func (m *Game) maxLogScroll() int {
 	if contentRows < 1 {
 		contentRows = 1
 	}
-	return utils.Max(0, len(m.Messages)-contentRows)
+	return max(0, len(m.Messages)-contentRows)
 }
 
 func (m *Game) inTopLogBar(p gruid.Point) bool {

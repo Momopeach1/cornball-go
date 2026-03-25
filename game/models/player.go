@@ -64,7 +64,7 @@ func (p *Player) Attack(mon *Monster, game *Game) {
 	}
 
 	// Monster retaliates
-	damageToPlayer := utils.Max(0, mon.Atk-p.Def)
+	damageToPlayer := max(0, mon.Atk-p.Def)
 	p.HP -= damageToPlayer
 	game.AddMessage("You took %d damage! (HP: %d)", damageToPlayer, p.HP)
 	if p.HP <= 0 {
