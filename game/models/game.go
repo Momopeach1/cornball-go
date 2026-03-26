@@ -24,15 +24,14 @@ type Game struct {
 	Monsters         []*Monster               // list of monsters in the game
 	MonsterPositions map[gruid.Point]*Monster // for O(1) monster position checks
 	Player           *Player                  // player entity
-	Messages         []string                 // in-game log
-	LogExpanded      bool                     // whether the log panel is expanded
-	LogScroll        int                      // 0 means newest logs, larger means scrolled up
+	LogPanel         LogPanel                 // log panel state
 }
 
 // NewGame creates and initializes a new Game instance.
 func NewGame(gd gruid.Grid) *Game {
 	g := &Game{
-		Grid: gd,
+		Grid:     gd,
+		LogPanel: *NewLogPanel(),
 	}
 	g.InitializeMap() // Call the initialization method here
 	return g
@@ -90,7 +89,7 @@ func (m *Game) InitializeMap() {
 }
 
 func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
-	if m.handleLogKey(msg) {
+	if m.LogPanel.handleLogKey(m, msg) {
 		return nil
 	}
 
@@ -118,7 +117,7 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 	}
 	if pdelta.X != 0 || pdelta.Y != 0 {
 		np := m.Player.Pos.Add(pdelta) //
-		if m.Mapgd.Contains(np) && m.passable(np) {
+		if m.playerCanActAt(np) {
 			m.Player.MovePlayer(np, m)
 			if msg.Mod&gruid.ModShift != 0 || strings.ToUpper(string(msg.Key)) == string(msg.Key) {
 				// activate automatic movement in that direction
@@ -131,28 +130,28 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 }
 
 func (m *Game) updateMsgMouse(msg gruid.MsgMouse) gruid.Effect {
-	if msg.Action == gruid.MouseMain && m.inTopLogBar(msg.P) {
-		m.LogExpanded = !m.LogExpanded
-		m.LogScroll = 0
+	if msg.Action == gruid.MouseMain && m.LogPanel.inTopLogBar(m, msg.P) {
+		m.LogPanel.Expanded = !m.LogPanel.Expanded
+		m.LogPanel.Scroll = 0
 		m.stopAuto()
 		m.Path = nil
 		return nil
 	}
 
-	if m.LogExpanded {
+	if m.LogPanel.Expanded {
 		switch msg.Action {
 		case gruid.MouseWheelUp:
-			if m.inLogPanel(msg.P) {
-				m.scrollLogUp(1)
+			if m.LogPanel.inLogPanel(m, msg.P) {
+				m.LogPanel.scrollLogUp(m, 1)
 				return nil
 			}
 		case gruid.MouseWheelDown:
-			if m.inLogPanel(msg.P) {
-				m.scrollLogDown(1)
+			if m.LogPanel.inLogPanel(m, msg.P) {
+				m.LogPanel.scrollLogDown(m, 1)
 				return nil
 			}
 		case gruid.MouseMain:
-			if m.inLogPanel(msg.P) {
+			if m.LogPanel.inLogPanel(m, msg.P) {
 				return nil
 			}
 		}
@@ -180,11 +179,11 @@ func (m *Game) updateMsgMouse(msg gruid.MsgMouse) gruid.Effect {
 		m.pathSet(mp)
 	case gruid.MouseWheelUp:
 		if msg.P.Y == 0 {
-			m.scrollLogUp(1)
+			m.LogPanel.scrollLogUp(m, 1)
 		}
 	case gruid.MouseWheelDown:
 		if msg.P.Y == 0 {
-			m.scrollLogDown(1)
+			m.LogPanel.scrollLogDown(m, 1)
 		}
 	}
 	return nil
@@ -200,7 +199,7 @@ func (m *Game) updateMsgAutomove(msg MsgAutoMove) gruid.Effect {
 		}
 	} else {
 		np := m.Player.Pos.Add(msg.Delta)
-		if m.Mapgd.Contains(np) && m.passable(np) {
+		if m.playerCanActAt(np) {
 			m.Path = nil // remove path highlighting if any
 			m.Player.MovePlayer(np, m)
 			// continue automatic movement in the same direction
@@ -275,7 +274,7 @@ func (m *Game) Draw() gruid.Grid {
 		c := m.Grid.At(screenP)
 		m.Grid.Set(screenP, c.WithStyle(c.Style.WithAttrs(constants.AttrReverse)))
 	}
-	m.drawMessageLog()
+	m.LogPanel.drawMessageLog(m)
 	return m.Grid
 }
 
@@ -308,6 +307,13 @@ func (m *Game) passable(p gruid.Point) bool {
 	return true
 }
 
+func (m *Game) playerCanActAt(p gruid.Point) bool {
+	if !m.Mapgd.Contains(p) {
+		return false
+	}
+	return utils.Cell(m.Mapgd.At(p)) != constants.Wall
+}
+
 // UpdateMonsters handles monster actions by delegating to each monster.
 func (m *Game) UpdateMonsters() {
 	for _, mon := range m.Monsters {
@@ -332,253 +338,7 @@ func (g *Game) removeMonster(mon *Monster) {
 }
 
 func (m *Game) AddMessage(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	if msg == "" {
-		return
-	}
-	m.Messages = append(m.Messages, msg)
-	m.LogScroll = 0
-
-	const maxLog = 200
-	if len(m.Messages) > maxLog {
-		m.Messages = m.Messages[len(m.Messages)-maxLog:]
-	}
-	m.clampLogScroll()
-}
-
-func (m *Game) drawMessageLog() {
-	sz := m.Grid.Size()
-	if sz.Y == 0 {
-		return
-	}
-
-	// Top collapsed log bar (always visible).
-	for x := 0; x < sz.X; x++ {
-		m.Grid.Set(gruid.Point{X: x, Y: 0}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
-	}
-	prefix := "[ > ] "
-	latest := ""
-	if len(m.Messages) > 0 {
-		latest = m.Messages[len(m.Messages)-1]
-	}
-	barText := prefix + latest
-	m.drawTextLine(0, barText, sz.X)
-
-	if !m.LogExpanded {
-		return
-	}
-
-	panelRows := m.logPanelRows()
-	if panelRows <= 0 {
-		return
-	}
-
-	panelTop := 1
-	panelBottom := panelTop + panelRows
-	if panelBottom > sz.Y {
-		panelBottom = sz.Y
-	}
-	panelLeft := 0
-	panelRight := sz.X - 1
-
-	for y := panelTop; y < panelBottom; y++ {
-		for x := 0; x < sz.X; x++ {
-			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
-		}
-	}
-
-	if panelBottom-panelTop >= 2 && panelRight-panelLeft >= 2 {
-		for x := panelLeft + 1; x < panelRight; x++ {
-			m.Grid.Set(gruid.Point{X: x, Y: panelTop}, gruid.Cell{Rune: '-'})
-			m.Grid.Set(gruid.Point{X: x, Y: panelBottom - 1}, gruid.Cell{Rune: '-'})
-		}
-		for y := panelTop + 1; y < panelBottom-1; y++ {
-			m.Grid.Set(gruid.Point{X: panelLeft, Y: y}, gruid.Cell{Rune: '|'})
-			m.Grid.Set(gruid.Point{X: panelRight, Y: y}, gruid.Cell{Rune: '|'})
-		}
-		m.Grid.Set(gruid.Point{X: panelLeft, Y: panelTop}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelRight, Y: panelTop}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelLeft, Y: panelBottom - 1}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelRight, Y: panelBottom - 1}, gruid.Cell{Rune: '+'})
-	}
-
-	header := "Logs"
-	m.drawTextAt(panelLeft+2, panelTop, header, panelRight-panelLeft-3)
-
-	contentRows := m.logContentRows()
-	if contentRows <= 0 {
-		return
-	}
-
-	total := len(m.Messages)
-	maxScroll := max(0, total-contentRows)
-	if m.LogScroll > maxScroll {
-		m.LogScroll = maxScroll
-	}
-	if m.LogScroll < 0 {
-		m.LogScroll = 0
-	}
-
-	end := total - m.LogScroll
-	if end < 0 {
-		end = 0
-	}
-	start := end - contentRows
-	if start < 0 {
-		start = 0
-	}
-
-	row := 0
-	contentTop := panelTop + 1
-	contentLeft := panelLeft + 1
-	contentWidth := panelRight - panelLeft - 1
-	for i := start; i < end && row < contentRows; i++ {
-		message := prefix + m.Messages[i]
-		m.drawTextAt(contentLeft, contentTop+row, message, contentWidth)
-		row++
-	}
-}
-
-func (m *Game) drawTextLine(y int, text string, maxWidth int) {
-	x := 0
-	for _, r := range text {
-		if x >= maxWidth {
-			break
-		}
-		p := gruid.Point{X: x, Y: y}
-		cell := m.Grid.At(p)
-		cell.Rune = r
-		m.Grid.Set(p, cell)
-		x++
-	}
-}
-
-func (m *Game) drawTextAt(x, y int, text string, maxWidth int) {
-	if maxWidth <= 0 {
-		return
-	}
-	dx := 0
-	for _, r := range text {
-		if dx >= maxWidth {
-			break
-		}
-		p := gruid.Point{X: x + dx, Y: y}
-		cell := m.Grid.At(p)
-		cell.Rune = r
-		m.Grid.Set(p, cell)
-		dx++
-	}
-}
-
-func (m *Game) logPanelRows() int {
-	maxRows := m.Grid.Size().Y - 1
-	if maxRows <= 0 {
-		return 0
-	}
-	rows := maxRows * 2 / 3
-	if rows < 4 {
-		rows = maxRows
-	}
-	if rows > maxRows {
-		rows = maxRows
-	}
-	return rows
-}
-
-func (m *Game) logContentRows() int {
-	rows := m.logPanelRows() - 2 // minus border top and bottom
-	if rows < 0 {
-		return 0
-	}
-	return rows
-}
-
-func (m *Game) handleLogKey(msg gruid.MsgKeyDown) bool {
-	switch msg.Key {
-	case gruid.KeyTab:
-		m.LogExpanded = !m.LogExpanded
-		m.LogScroll = 0
-		m.stopAuto()
-		m.Path = nil
-		return true
-	}
-
-	if !m.LogExpanded {
-		return false
-	}
-
-	switch msg.Key {
-	case "k", "K", gruid.KeyArrowUp:
-		m.scrollLogUp(1)
-		return true
-	case "j", "J", gruid.KeyArrowDown:
-		m.scrollLogDown(1)
-		return true
-	case gruid.KeyPageUp:
-		m.scrollLogUp(m.logPanelRows() - 1)
-		return true
-	case gruid.KeyPageDown:
-		m.scrollLogDown(m.logPanelRows() - 1)
-		return true
-	case gruid.KeyHome:
-		m.LogScroll = m.maxLogScroll()
-		return true
-	case gruid.KeyEnd:
-		m.LogScroll = 0
-		return true
-	case gruid.KeyEscape:
-		m.LogExpanded = false
-		return true
-	}
-
-	return false
-}
-
-func (m *Game) scrollLogUp(step int) {
-	if step < 1 {
-		step = 1
-	}
-	m.LogScroll += step
-	m.clampLogScroll()
-}
-
-func (m *Game) scrollLogDown(step int) {
-	if step < 1 {
-		step = 1
-	}
-	m.LogScroll -= step
-	m.clampLogScroll()
-}
-
-func (m *Game) clampLogScroll() {
-	maxScroll := m.maxLogScroll()
-	if m.LogScroll < 0 {
-		m.LogScroll = 0
-	}
-	if m.LogScroll > maxScroll {
-		m.LogScroll = maxScroll
-	}
-}
-
-func (m *Game) maxLogScroll() int {
-	contentRows := m.logContentRows()
-	if contentRows < 1 {
-		contentRows = 1
-	}
-	return max(0, len(m.Messages)-contentRows)
-}
-
-func (m *Game) inTopLogBar(p gruid.Point) bool {
-	sz := m.Grid.Size()
-	return p.Y == 0 && p.X >= 0 && p.X < sz.X
-}
-
-func (m *Game) inLogPanel(p gruid.Point) bool {
-	if !m.LogExpanded {
-		return false
-	}
-	rows := m.logPanelRows()
-	return p.Y >= 1 && p.Y < 1+rows
+	m.LogPanel.AddMessage(m, format, args...)
 }
 
 func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
