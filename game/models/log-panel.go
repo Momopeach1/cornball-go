@@ -79,17 +79,46 @@ func (lp *LogPanel) drawMessageLog(m *Game) {
 
 	if panelBottom-panelTop >= 2 && panelRight-panelLeft >= 2 {
 		for x := panelLeft + 1; x < panelRight; x++ {
-			m.Grid.Set(gruid.Point{X: x, Y: panelTop}, gruid.Cell{Rune: '-'})
-			m.Grid.Set(gruid.Point{X: x, Y: panelBottom - 1}, gruid.Cell{Rune: '-'})
+			topPt := gruid.Point{X: x, Y: panelTop}
+			topCell := m.Grid.At(topPt)
+			topCell.Rune = '-'
+			m.Grid.Set(topPt, topCell)
+
+			bottomPt := gruid.Point{X: x, Y: panelBottom - 1}
+			bottomCell := m.Grid.At(bottomPt)
+			bottomCell.Rune = '-'
+			m.Grid.Set(bottomPt, bottomCell)
 		}
 		for y := panelTop + 1; y < panelBottom-1; y++ {
-			m.Grid.Set(gruid.Point{X: panelLeft, Y: y}, gruid.Cell{Rune: '|'})
-			m.Grid.Set(gruid.Point{X: panelRight, Y: y}, gruid.Cell{Rune: '|'})
+			leftPt := gruid.Point{X: panelLeft, Y: y}
+			leftCell := m.Grid.At(leftPt)
+			leftCell.Rune = '|'
+			m.Grid.Set(leftPt, leftCell)
+
+			rightPt := gruid.Point{X: panelRight, Y: y}
+			rightCell := m.Grid.At(rightPt)
+			rightCell.Rune = '|'
+			m.Grid.Set(rightPt, rightCell)
 		}
-		m.Grid.Set(gruid.Point{X: panelLeft, Y: panelTop}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelRight, Y: panelTop}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelLeft, Y: panelBottom - 1}, gruid.Cell{Rune: '+'})
-		m.Grid.Set(gruid.Point{X: panelRight, Y: panelBottom - 1}, gruid.Cell{Rune: '+'})
+		topLeftPt := gruid.Point{X: panelLeft, Y: panelTop}
+		topLeftCell := m.Grid.At(topLeftPt)
+		topLeftCell.Rune = '+'
+		m.Grid.Set(topLeftPt, topLeftCell)
+
+		topRightPt := gruid.Point{X: panelRight, Y: panelTop}
+		topRightCell := m.Grid.At(topRightPt)
+		topRightCell.Rune = '+'
+		m.Grid.Set(topRightPt, topRightCell)
+
+		bottomLeftPt := gruid.Point{X: panelLeft, Y: panelBottom - 1}
+		bottomLeftCell := m.Grid.At(bottomLeftPt)
+		bottomLeftCell.Rune = '+'
+		m.Grid.Set(bottomLeftPt, bottomLeftCell)
+
+		bottomRightPt := gruid.Point{X: panelRight, Y: panelBottom - 1}
+		bottomRightCell := m.Grid.At(bottomRightPt)
+		bottomRightCell.Rune = '+'
+		m.Grid.Set(bottomRightPt, bottomRightCell)
 	}
 
 	header := "Logs"
