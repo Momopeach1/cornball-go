@@ -55,6 +55,11 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 }
 
 func (m *Game) InitializeMap() {
+	// Reset all mutable state so re-initialization is safe and idempotent.
+	m.Monsters = nil
+	m.Path = nil
+	m.Move = AutoMove{}
+
 	sz := m.Grid.Size()
 	fmt.Printf("Grid size: %dx%d\n", sz.X, sz.Y)
 	// Map extends past the visible screen area.
@@ -344,15 +349,11 @@ func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
 }
 
 func (m *Game) screenToMapPoint(p gruid.Point) (gruid.Point, bool) {
-	// Top screen row (Y == 0) is reserved for UI (log bar). In that case, we
-	// should not block UI-only interactions by returning ok == false, so we
-	// return a safe in-bounds map point and ok == true.
+	// Top screen row (Y == 0) is reserved for UI (log bar). Always return
+	// ok == true so that UI-only interactions (e.g., mouse wheel log scroll)
+	// are not blocked by the caller's early-return on !ok.
 	if p.Y == 0 {
-		mp := gruid.Point{}
-		if m.Mapgd.Contains(mp) {
-			return mp, true
-		}
-		return mp, true
+		return gruid.Point{}, true
 	}
 	mp := gruid.Point{X: p.X + m.Cam.X, Y: p.Y - 1 + m.Cam.Y}
 	return mp, m.Mapgd.Contains(mp)
