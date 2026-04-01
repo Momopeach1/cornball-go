@@ -24,14 +24,15 @@ type Game struct {
 	Monsters         []*Monster               // list of monsters in the game
 	MonsterPositions map[gruid.Point]*Monster // for O(1) monster position checks
 	Player           *Player                  // player entity
-	LogPanel         LogPanel                 // log panel state
+	LogPanel         *LogPanel                // log panel state
+	Cam              gruid.Point              // camera position (top-left of the screen in map coordinates)
 }
 
 // NewGame creates and initializes a new Game instance.
 func NewGame(gd gruid.Grid) *Game {
 	g := &Game{
 		Grid:     gd,
-		LogPanel: *NewLogPanel(),
+		LogPanel: NewLogPanel(),
 	}
 	g.InitializeMap() // Call the initialization method here
 	return g
@@ -56,8 +57,8 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 func (m *Game) InitializeMap() {
 	sz := m.Grid.Size()
 	fmt.Printf("Grid size: %dx%d\n", sz.X, sz.Y)
-	// Playable map excludes the top log bar row.
-	m.Mapgd = rl.NewGrid(sz.X, sz.Y-1)
+	// Map extends past the visible screen area.
+	m.Mapgd = rl.NewGrid(constants.MapWidth, constants.MapHeight)
 
 	// IMPORTANT: path range should match playable map, not full screen.
 	m.Pr = paths.NewPathRange(m.Mapgd.Range())
@@ -80,6 +81,7 @@ func (m *Game) InitializeMap() {
 	m.Fov = fov
 	m.Player = NewPlayer(p, fov)
 	m.Player.MovePlayer(p, m)
+	m.updateCamera()
 	// Add some monsters
 	for range 10 {
 		mp := utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
@@ -119,6 +121,7 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 		np := m.Player.Pos.Add(pdelta) //
 		if m.playerCanActAt(np) {
 			m.Player.MovePlayer(np, m)
+			m.updateCamera()
 			if msg.Mod&gruid.ModShift != 0 || strings.ToUpper(string(msg.Key)) == string(msg.Key) {
 				// activate automatic movement in that direction
 				m.Move.Delta = pdelta
@@ -202,6 +205,7 @@ func (m *Game) updateMsgAutomove(msg MsgAutoMove) gruid.Effect {
 		if m.playerCanActAt(np) {
 			m.Path = nil // remove path highlighting if any
 			m.Player.MovePlayer(np, m)
+			m.updateCamera()
 			// continue automatic movement in the same direction
 			return AutomoveCmd(msg.Delta)
 		}
@@ -227,53 +231,11 @@ func (m *Game) pathSet(p gruid.Point) {
 	m.Path = m.Pr.JPSPath(m.Path, m.Player.Pos, p, m.passable, false)
 }
 
-// Draw implements gruid.Model.Draw. It draws a simple map that spans the whole
-// grid.
+// Draw implements gruid.Model.Draw.
 func (m *Game) Draw() gruid.Grid {
-	for p, c := range m.Mapgd.All() {
-		screenP := m.mapToScreenPoint(p)
-		st := gruid.Style{}
-		if m.Fov.Visible(p) && utils.Distance(p, m.Player.Pos) <= constants.MaxLOS {
-			st = st.WithFg(constants.ColorLOS)
-		} else {
-			st = st.WithBg(constants.ColorDark)
-		}
-		switch {
-		case p == m.Player.Pos:
-			m.Grid.Set(screenP, gruid.Cell{Rune: '@', Style: st.WithFg(constants.ColorPlayer)})
-		case !utils.Explored(c):
-			m.Grid.Set(screenP, gruid.Cell{Rune: ' ', Style: st})
-		case utils.Cell(c) == constants.Wall:
-			m.Grid.Set(screenP, gruid.Cell{Rune: '#', Style: st})
-		case utils.Cell(c) == constants.Ground:
-			m.Grid.Set(screenP, gruid.Cell{Rune: '.', Style: st})
-		}
-	}
-	// Draw monsters as an overlay (only if visible)
-	for _, mon := range m.Monsters {
-		visibleNow := m.Fov.Visible(mon.Pos) && utils.Distance(mon.Pos, m.Player.Pos) <= constants.MaxLOS
-
-		if visibleNow {
-			mon.Seen = true
-			mon.LastSeenPos = mon.Pos
-			m.Grid.Set(m.mapToScreenPoint(mon.Pos), gruid.Cell{Rune: 'g', Style: gruid.Style{}.WithFg(constants.ColorLOS)})
-			continue
-		}
-
-		// memory draw only if seen before and last seen tile is not currently visible
-		if mon.Seen {
-			lastSeenVisible := m.Fov.Visible(mon.LastSeenPos) && utils.Distance(mon.LastSeenPos, m.Player.Pos) <= constants.MaxLOS
-			if !lastSeenVisible && utils.Explored(m.Mapgd.At(mon.LastSeenPos)) {
-				m.Grid.Set(m.mapToScreenPoint(mon.LastSeenPos), gruid.Cell{Rune: 'g', Style: gruid.Style{}.WithBg(constants.ColorDark)})
-			}
-		}
-	}
-
-	for _, p := range m.Path {
-		screenP := m.mapToScreenPoint(p)
-		c := m.Grid.At(screenP)
-		m.Grid.Set(screenP, c.WithStyle(c.Style.WithAttrs(constants.AttrReverse)))
-	}
+	m.drawMapLayer()
+	m.drawMonsterLayer()
+	m.drawPathLayer()
 	m.LogPanel.drawMessageLog(m)
 	return m.Grid
 }
@@ -287,6 +249,7 @@ func (m *Game) pathNext() gruid.Cmd {
 	m.Move.Path = true
 	m.Move.Delta = p.Sub(m.Player.Pos)
 	m.Player.MovePlayer(p, m)
+	m.updateCamera()
 	return AutomoveCmd(m.Move.Delta)
 }
 
@@ -341,11 +304,46 @@ func (m *Game) AddMessage(format string, args ...any) {
 	m.LogPanel.AddMessage(m, format, args...)
 }
 
+func (m *Game) updateCamera() {
+	sz := m.Grid.Size()
+	viewW := sz.X
+	viewH := sz.Y - 1 // top row is reserved for log bar
+	if viewW < 1 || viewH < 1 {
+		m.Cam = gruid.Point{}
+		return
+	}
+
+	mapSz := m.Mapgd.Size()
+	halfW := viewW / 2
+	halfH := viewH / 2
+
+	camX := m.Player.Pos.X - halfW
+	camY := m.Player.Pos.Y - halfH
+
+	maxCamX := max(0, mapSz.X-viewW)
+	maxCamY := max(0, mapSz.Y-viewH)
+
+	if camX < 0 {
+		camX = 0
+	}
+	if camY < 0 {
+		camY = 0
+	}
+	if camX > maxCamX {
+		camX = maxCamX
+	}
+	if camY > maxCamY {
+		camY = maxCamY
+	}
+
+	m.Cam = gruid.Point{X: camX, Y: camY}
+}
+
 func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
-	return gruid.Point{X: p.X, Y: p.Y + 1}
+	return gruid.Point{X: p.X - m.Cam.X, Y: p.Y - m.Cam.Y + 1}
 }
 
 func (m *Game) screenToMapPoint(p gruid.Point) (gruid.Point, bool) {
-	mp := gruid.Point{X: p.X, Y: p.Y - 1}
+	mp := gruid.Point{X: p.X + m.Cam.X, Y: p.Y - 1 + m.Cam.Y}
 	return mp, m.Mapgd.Contains(mp)
 }
