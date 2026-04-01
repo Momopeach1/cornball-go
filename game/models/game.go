@@ -344,6 +344,16 @@ func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
 }
 
 func (m *Game) screenToMapPoint(p gruid.Point) (gruid.Point, bool) {
+	// Top screen row (Y == 0) is reserved for UI (log bar). In that case, we
+	// should not block UI-only interactions by returning ok == false, so we
+	// return a safe in-bounds map point and ok == true.
+	if p.Y == 0 {
+		mp := gruid.Point{}
+		if m.Mapgd.Contains(mp) {
+			return mp, true
+		}
+		return mp, true
+	}
 	mp := gruid.Point{X: p.X + m.Cam.X, Y: p.Y - 1 + m.Cam.Y}
 	return mp, m.Mapgd.Contains(mp)
 }
