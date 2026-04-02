@@ -65,9 +65,23 @@ func (m *Monster) moveTowardPlayer(game *Game) {
 	path := game.Pr.JPSPath(nil, m.Pos, game.Player.Pos, monsterPassable, false)
 	if len(path) > 1 {
 		newPos := path[1] // Next step in path
-		if game.Mapgd.Contains(newPos) && game.passable(newPos) {
-			game.updateMonsterPosition(m, newPos) // Update position via Game
+		if newPos == game.Player.Pos {
+			m.Attack(game.Player, game)
+		} else if game.Mapgd.Contains(newPos) && game.passable(newPos) {
+			game.updateMonsterPosition(m, newPos)
 		}
+	}
+}
+
+// Attack deals damage from this monster to the player.
+func (m *Monster) Attack(player *Player, game *Game) {
+	damage := max(0, m.Atk-player.Def)
+	player.HP -= damage
+	game.AddMessage("The %s attacks you for %d damage! (HP: %d/%d)", m.Type, damage, player.HP, player.MaxHP)
+	if player.HP <= 0 {
+		game.AddMessage("You have been slain by the %s!", m.Type)
+		game.Dead = true
+		game.KilledBy = m.Type
 	}
 }
 

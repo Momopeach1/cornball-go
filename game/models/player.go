@@ -8,30 +8,49 @@ import (
 )
 
 type Player struct {
-	Pos gruid.Point
-	Fov *rl.FOV
-	HP  int
-	Atk int
-	Def int
-	// Add inventory, experience, etc. as needed
+	Pos    gruid.Point
+	Fov    *rl.FOV
+	HP     int
+	MaxHP  int
+	Atk    int
+	Def    int
+	Level  int
+	XP     int
+	NextXP int
 }
 
 // NewPlayer creates a new player with default stats.
 func NewPlayer(pos gruid.Point, fov *rl.FOV) *Player {
 	return &Player{
-		Pos: pos,
-		Fov: fov,
-		HP:  20,
-		Atk: 5,
-		Def: 1,
+		Pos:    pos,
+		Fov:    fov,
+		HP:     20,
+		MaxHP:  20,
+		Atk:    5,
+		Def:    1,
+		Level:  1,
+		XP:     0,
+		NextXP: 10,
 	}
+}
+
+// Rest recovers HP based on the player's Def stat and advances the monster turn.
+// Recovery amount: 1 + Def, capped at MaxHP.
+func (p *Player) Rest(game *Game) {
+	if p.HP >= p.MaxHP {
+		game.AddMessage("You are already at full health.")
+		return
+	}
+	recover := 1 + p.Def
+	p.HP = min(p.HP+recover, p.MaxHP)
+	game.AddMessage("You rest and recover %d HP. (HP: %d/%d)", recover, p.HP, p.MaxHP)
+	game.UpdateMonsters()
 }
 
 func (p *Player) MovePlayer(to gruid.Point, game *Game) {
 	// Check for monster at target position - trigger combat instead of moving
 	if mon, exists := game.MonsterPositions[to]; exists {
 		p.Attack(mon, game)
-		game.UpdateMonsters()
 		return
 	}
 
@@ -69,6 +88,7 @@ func (p *Player) Attack(mon *Monster, game *Game) {
 	game.AddMessage("You took %d damage! (HP: %d)", damageToPlayer, p.HP)
 	if p.HP <= 0 {
 		game.AddMessage("You have been slain by the %s!", mon.Type)
-		// Handle player death (e.g., end game, respawn, etc.)
+		game.Dead = true
+		game.KilledBy = mon.Type
 	}
 }

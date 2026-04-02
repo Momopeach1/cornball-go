@@ -26,6 +26,10 @@ type Game struct {
 	Player           *Player                  // player entity
 	LogPanel         *LogPanel                // log panel state
 	Cam              gruid.Point              // camera position (top-left of the screen in map coordinates)
+	Floor            int                      // current dungeon floor
+	Dead             bool                     // whether the player has died
+	KilledBy         string                   // name of the entity that killed the player
+	MonstersKilled   int                      // total monsters defeated this run
 }
 
 // NewGame creates and initializes a new Game instance.
@@ -47,8 +51,14 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 	case gruid.MsgKeyDown:
 		return m.updateMsgKeyDown(msg)
 	case gruid.MsgMouse:
+		if m.Dead {
+			return nil
+		}
 		return m.updateMsgMouse(msg)
 	case MsgAutoMove:
+		if m.Dead {
+			return nil
+		}
 		return m.updateMsgAutomove(msg)
 	}
 	return nil
@@ -59,6 +69,9 @@ func (m *Game) InitializeMap() {
 	m.Monsters = nil
 	m.Path = nil
 	m.Move = AutoMove{}
+	if m.Floor == 0 {
+		m.Floor = 1
+	}
 
 	sz := m.Grid.Size()
 	fmt.Printf("Grid size: %dx%d\n", sz.X, sz.Y)
@@ -96,6 +109,17 @@ func (m *Game) InitializeMap() {
 }
 
 func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
+	// When dead only allow restart or quit.
+	if m.Dead {
+		switch msg.Key {
+		case "r", "R":
+			m.restart()
+		case "Q", "q", gruid.KeyEscape:
+			return gruid.End()
+		}
+		return nil
+	}
+
 	if m.LogPanel.handleLogKey(m, msg) {
 		return nil
 	}
@@ -119,6 +143,9 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 		pdelta = pdelta.Shift(1, 0)
 	case gruid.KeyArrowUp, "k", "K":
 		pdelta = pdelta.Shift(0, -1)
+	case "r", "R":
+		m.Player.Rest(m)
+		return nil
 	case "Q", "q", gruid.KeyEscape:
 		return gruid.End()
 	}
@@ -242,6 +269,10 @@ func (m *Game) Draw() gruid.Grid {
 	m.drawMonsterLayer()
 	m.drawPathLayer()
 	m.LogPanel.drawMessageLog(m)
+	m.drawHUD()
+	if m.Dead {
+		m.drawGameOver()
+	}
 	return m.Grid
 }
 
@@ -303,6 +334,16 @@ func (g *Game) removeMonster(mon *Monster) {
 			break
 		}
 	}
+	g.MonstersKilled++
+}
+
+func (m *Game) restart() {
+	m.Dead = false
+	m.KilledBy = ""
+	m.MonstersKilled = 0
+	m.Floor = 0 // InitializeMap will set this to 1
+	m.LogPanel = NewLogPanel()
+	m.InitializeMap()
 }
 
 func (m *Game) AddMessage(format string, args ...any) {
@@ -312,7 +353,7 @@ func (m *Game) AddMessage(format string, args ...any) {
 func (m *Game) updateCamera() {
 	sz := m.Grid.Size()
 	viewW := sz.X
-	viewH := sz.Y - 1 // top row is reserved for log bar
+	viewH := sz.Y - 2 // top row: log bar, bottom row: HUD
 	if viewW < 1 || viewH < 1 {
 		m.Cam = gruid.Point{}
 		return
