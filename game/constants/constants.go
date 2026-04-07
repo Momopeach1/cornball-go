@@ -22,12 +22,15 @@ const (
 )
 
 // Those constants represent the different types of terrains in the map grid.
-// We use the second bit for marking a cell explored or not.
 const (
 	Wall rl.Cell = iota
 	Ground
-	Explored rl.Cell = 0b10
+	StairsDown
+	StairsUp
 )
+
+// Explored is a bit flag layered on top of terrain values.
+const Explored rl.Cell = 0b100
 
 const (
 	ScreenWidth  = 100

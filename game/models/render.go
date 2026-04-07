@@ -41,6 +41,10 @@ func (m *Game) drawMapLayer() {
 				m.Grid.Set(screenP, gruid.Cell{Rune: ' ', Style: st})
 			case utils.Cell(c) == constants.Wall:
 				m.Grid.Set(screenP, gruid.Cell{Rune: '#', Style: st})
+			case utils.Cell(c) == constants.StairsDown:
+				m.Grid.Set(screenP, gruid.Cell{Rune: '>', Style: st})
+			case utils.Cell(c) == constants.StairsUp:
+				m.Grid.Set(screenP, gruid.Cell{Rune: '<', Style: st})
 			case utils.Cell(c) == constants.Ground:
 				m.Grid.Set(screenP, gruid.Cell{Rune: '.', Style: st})
 			}
@@ -57,7 +61,7 @@ func (m *Game) drawMonsterLayer() {
 			mon.Seen = true
 			mon.LastSeenPos = mon.Pos
 			if m.Grid.Contains(screenPos) {
-				m.Grid.Set(screenPos, gruid.Cell{Rune: 'g', Style: gruid.Style{}.WithFg(constants.ColorLOS)})
+				m.Grid.Set(screenPos, gruid.Cell{Rune: mon.Glyph, Style: gruid.Style{}.WithFg(mon.Color)})
 			}
 			continue
 		}
@@ -67,7 +71,7 @@ func (m *Game) drawMonsterLayer() {
 			lastSeenVisible := m.Fov.Visible(mon.LastSeenPos) && utils.Distance(mon.LastSeenPos, m.Player.Pos) <= constants.MaxLOS
 			lastSeenScreenPos := m.mapToScreenPoint(mon.LastSeenPos)
 			if !lastSeenVisible && utils.Explored(m.Mapgd.At(mon.LastSeenPos)) && m.Grid.Contains(lastSeenScreenPos) {
-				m.Grid.Set(lastSeenScreenPos, gruid.Cell{Rune: 'g', Style: gruid.Style{}.WithBg(constants.ColorDark)})
+				m.Grid.Set(lastSeenScreenPos, gruid.Cell{Rune: mon.Glyph, Style: gruid.Style{}.WithBg(constants.ColorDark)})
 			}
 		}
 	}
@@ -81,6 +85,22 @@ func (m *Game) drawPathLayer() {
 		}
 		c := m.Grid.At(screenP)
 		m.Grid.Set(screenP, c.WithStyle(c.Style.WithAttrs(constants.AttrReverse)))
+	}
+}
+
+func (m *Game) drawItemLayer() {
+	if m.FloorItems == nil {
+		return
+	}
+	for pos, item := range m.FloorItems {
+		if !m.Fov.Visible(pos) || utils.Distance(pos, m.Player.Pos) > constants.MaxLOS {
+			continue
+		}
+		screenP := m.mapToScreenPoint(pos)
+		if !m.Grid.Contains(screenP) {
+			continue
+		}
+		m.Grid.Set(screenP, gruid.Cell{Rune: item.Glyph, Style: gruid.Style{}.WithFg(item.Color)})
 	}
 }
 
@@ -101,8 +121,9 @@ func (m *Game) drawHUD() {
 	hpBar := fmt.Sprintf("HP:%d/%d", p.HP, p.MaxHP)
 	stats := fmt.Sprintf("Atk:%d Def:%d", p.Atk, p.Def)
 	level := fmt.Sprintf("Lv:%d XP:%d/%d", p.Level, p.XP, p.NextXP)
+	gold := fmt.Sprintf("$:%d", p.Gold)
 	floor := fmt.Sprintf("Floor:%d", m.Floor)
-	hud := fmt.Sprintf(" %-12s %-16s %-18s %s", hpBar, stats, level, floor)
+	hud := fmt.Sprintf(" %-12s %-16s %-18s %-8s %s", hpBar, stats, level, gold, floor)
 
 	x := 0
 	for _, r := range hud {
@@ -117,6 +138,56 @@ func (m *Game) drawHUD() {
 		m.Grid.Set(gruid.Point{X: x, Y: hudY}, gruid.Cell{Rune: r, Style: st})
 		x++
 	}
+}
+
+func (m *Game) drawTransitionPrompt() {
+	sz := m.Grid.Size()
+	boxW := 54
+	boxH := 7
+	x0 := (sz.X - boxW) / 2
+	y0 := (sz.Y - boxH) / 2
+
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	for y := y0; y < y0+boxH; y++ {
+		for x := x0; x < x0+boxW; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeRow := func(row int, text string, st gruid.Style) {
+		cx := x0 + (boxW-len(text))/2
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	title := "Use Stairway?"
+	action := "Descend to the next floor"
+	if m.PromptDelta < 0 {
+		action = "Ascend to the previous floor"
+	}
+	writeRow(1, title, hl)
+	writeRow(3, action, bg)
+	writeRow(5, "[ Y ] Yes      [ N ] No", bg)
 }
 
 func (m *Game) drawGameOver() {
@@ -165,8 +236,128 @@ func (m *Game) drawGameOver() {
 	}
 
 	writeRow(1, "* YOU DIED *", hlSt)
-	writeRow(3, fmt.Sprintf("Killed by: %s", m.KilledBy), bgSt)
+	writeRow(3, fmt.Sprintf("Killed by: %s", m.Player.KilledBy), bgSt)
 	writeRow(4, fmt.Sprintf("Floor: %d   Level: %d   XP: %d/%d", m.Floor, p.Level, p.XP, p.NextXP), bgSt)
 	writeRow(5, fmt.Sprintf("Monsters defeated: %d", m.MonstersKilled), bgSt)
 	writeRow(7, "[ R ] Restart      [ Q ] Quit", bgSt)
+}
+
+func (m *Game) drawInventory() {
+	sz := m.Grid.Size()
+	p := m.Player
+	entries := p.inventoryEntries()
+
+	contentRows := max(1, len(entries))
+	boxW := 58
+	boxH := contentRows + 4 // title + items + spacer + footer
+	if boxH > sz.Y-2 {
+		boxH = sz.Y - 2
+	}
+	x0 := (sz.X - boxW) / 2
+	y0 := (sz.Y - boxH) / 2
+
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	// Fill.
+	for y := y0; y < y0+boxH; y++ {
+		for x := x0; x < x0+boxW; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+	// Border.
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeRow := func(row int, text string, st gruid.Style) {
+		cx := x0 + 1
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	writeRow(1, fmt.Sprintf("Inventory   [ Gold: %d g ]", p.Gold), hl)
+
+	if len(entries) == 0 {
+		writeRow(2, "(empty)", bg)
+	} else {
+		maxItems := boxH - 4
+		for i, e := range entries {
+			if i >= maxItems {
+				break
+			}
+			badge := "   "
+			if e.equipped {
+				badge = "[E]"
+			}
+			label := fmt.Sprintf("%c) %s %-22s %s", rune('a'+i), badge, e.item.Name, e.item.Description())
+			writeRow(2+i, label, bg.WithFg(e.item.Color))
+		}
+	}
+
+	writeRow(boxH-2, "[letter] use/equip/unequip   [i/Esc] close", bg)
+}
+
+func (m *Game) updateCamera() {
+	sz := m.Grid.Size()
+	viewW := sz.X
+	viewH := sz.Y - 2 // top row: log bar, bottom row: HUD
+	if viewW < 1 || viewH < 1 {
+		m.Cam = gruid.Point{}
+		return
+	}
+
+	mapSz := m.Mapgd.Size()
+	halfW := viewW / 2
+	halfH := viewH / 2
+
+	camX := m.Player.Pos.X - halfW
+	camY := m.Player.Pos.Y - halfH
+
+	maxCamX := max(0, mapSz.X-viewW)
+	maxCamY := max(0, mapSz.Y-viewH)
+
+	if camX < 0 {
+		camX = 0
+	}
+	if camY < 0 {
+		camY = 0
+	}
+	if camX > maxCamX {
+		camX = maxCamX
+	}
+	if camY > maxCamY {
+		camY = maxCamY
+	}
+
+	m.Cam = gruid.Point{X: camX, Y: camY}
+}
+
+func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
+	return gruid.Point{X: p.X - m.Cam.X, Y: p.Y - m.Cam.Y + 1}
+}
+
+func (m *Game) screenToMapPoint(p gruid.Point) (gruid.Point, bool) {
+	// Top screen row (Y == 0) is reserved for UI (log bar). Always return
+	// ok == true so that UI-only interactions (e.g., mouse wheel log scroll)
+	// are not blocked by the caller's early-return on !ok.
+	if p.Y == 0 {
+		return gruid.Point{}, true
+	}
+	mp := gruid.Point{X: p.X + m.Cam.X, Y: p.Y - 1 + m.Cam.Y}
+	return mp, m.Mapgd.Contains(mp)
 }

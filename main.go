@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"log"
 
@@ -13,21 +14,33 @@ import (
 )
 
 func main() {
+	replay := flag.Bool("replay", false, "launch a replay of the session after it ends")
+	flag.Parse()
+
 	gd := gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
 	m := models.NewGame(gd)
-	framebuf := &bytes.Buffer{} // for compressed recording
+
+	cfg := gruid.AppConfig{
+		Driver: driver,
+		Model:  m,
+	}
+	var framebuf *bytes.Buffer
+	if *replay {
+		framebuf = &bytes.Buffer{}
+		cfg.FrameWriter = framebuf
+	}
 
 	// define new application
-	app := gruid.NewApp(gruid.AppConfig{
-		Driver:      driver,
-		Model:       m,
-		FrameWriter: framebuf,
-	})
+	app := gruid.NewApp(cfg)
 
 	// start application
 	if err := app.Start(context.Background()); err != nil {
 		driver.Close()
 		log.Fatal(err)
+	}
+
+	if !*replay {
+		return
 	}
 
 	// launch replay just after the previous session

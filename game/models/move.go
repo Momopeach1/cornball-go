@@ -31,3 +31,31 @@ func AutomoveCmd(pdelta gruid.Point) gruid.Cmd {
 		return MsgAutoMove{Delta: pdelta}
 	}
 }
+
+// autoMove checks whether automatic movement is activated.
+func (m *Game) autoMove() bool {
+	p := gruid.Point{}
+	return m.Move.Delta != p
+}
+
+// stopAuto resets automatic movement information.
+func (m *Game) stopAuto() {
+	m.Move = AutoMove{}
+	m.Path = nil
+}
+
+// pathSet updates the path from player to a new position.
+func (m *Game) pathSet(p gruid.Point) {
+	m.Path = m.Pr.JPSPath(m.Path, m.Player.Pos, p, m.passable, false)
+}
+
+// pathNext moves the player one step along the current path and schedules the next automove.
+func (m *Game) pathNext() gruid.Cmd {
+	p := m.Path[1]
+	m.Path = m.Path[1:]
+	m.Move.Path = true
+	m.Move.Delta = p.Sub(m.Player.Pos)
+	m.Player.MovePlayer(p, m)
+	m.updateCamera()
+	return AutomoveCmd(m.Move.Delta)
+}
