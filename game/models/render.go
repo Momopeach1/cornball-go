@@ -352,11 +352,17 @@ func (m *Game) mapToScreenPoint(p gruid.Point) gruid.Point {
 }
 
 func (m *Game) screenToMapPoint(p gruid.Point) (gruid.Point, bool) {
+	sz := m.Grid.Size()
 	// Top screen row (Y == 0) is reserved for UI (log bar). Always return
 	// ok == true so that UI-only interactions (e.g., mouse wheel log scroll)
 	// are not blocked by the caller's early-return on !ok.
 	if p.Y == 0 {
 		return gruid.Point{}, true
+	}
+	// Bottom screen row (Y == sz.Y-1) is reserved for the HUD and should not
+	// produce map interactions.
+	if p.Y == sz.Y-1 {
+		return gruid.Point{}, false
 	}
 	mp := gruid.Point{X: p.X + m.Cam.X, Y: p.Y - 1 + m.Cam.Y}
 	return mp, m.Mapgd.Contains(mp)
