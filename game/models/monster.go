@@ -196,8 +196,17 @@ func (m *Monster) randomMove(game *Game) {
 
 // UpdateMonsters handles monster actions by delegating to each monster.
 func (m *Game) UpdateMonsters() {
+	if m.Player.Dead {
+		return
+	}
 	for _, mon := range m.Monsters {
+		if m.Player.Dead {
+			break
+		}
 		mon.Update(m)
+		if m.Player.Dead {
+			break
+		}
 	}
 }
 
