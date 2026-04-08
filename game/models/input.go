@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"codeberg.org/anaseto/gruid"
+	"github.com/Momopeach1/cornball-go/game/constants"
 )
 
 func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
@@ -37,16 +38,32 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 
 	// When inventory is open, handle inventory navigation only.
 	if m.ShowInventory {
+		totalCursor := len(equipSlotOrder) + len(m.Player.Inventory)
 		switch msg.Key {
 		case gruid.KeyEscape, "i", "I":
 			m.ShowInventory = false
-		default:
-			if len(msg.Key) == 1 {
-				ch := rune(msg.Key[0])
-				if ch >= 'a' && ch <= 'z' {
-					m.Player.UseItem(int(ch-'a'), m)
+		case gruid.KeyArrowUp, "k":
+			if m.InvCursor > 0 {
+				m.InvCursor--
+				bagIdx := m.InvCursor - len(equipSlotOrder)
+				if bagIdx >= 0 && bagIdx < m.InvScroll {
+					m.InvScroll = bagIdx
 				}
 			}
+		case gruid.KeyArrowDown, "j":
+			if m.InvCursor < totalCursor-1 {
+				m.InvCursor++
+				bagIdx := m.InvCursor - len(equipSlotOrder)
+				if bagIdx >= 0 && bagIdx >= m.InvScroll+constants.MaxVisibleBagItems {
+					m.InvScroll = bagIdx - constants.MaxVisibleBagItems + 1
+				}
+			}
+		case gruid.KeyEnter:
+			m.Player.UseItemCursor(m.InvCursor, m)
+		case "d", "D":
+			m.Player.DropItem(m.InvCursor, m)
+		case "x", "X":
+			m.Player.DestroyItem(m.InvCursor, m)
 		}
 		return nil
 	}
@@ -82,6 +99,8 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 		return nil
 	case "i", "I":
 		m.stopAuto()
+		m.InvCursor = 0
+		m.InvScroll = 0
 		m.ShowInventory = true
 		return nil
 	case "Q", "q", gruid.KeyEscape:

@@ -38,6 +38,11 @@ const (
 )
 
 const (
+	MaxInventorySize   = 28 // max items in the bag (equipment slots are separate)
+	MaxVisibleBagItems = 11 // max bag rows visible in inventory modal at once
+)
+
+const (
 	MapWidth  = 300
 	MapHeight = 120
 )

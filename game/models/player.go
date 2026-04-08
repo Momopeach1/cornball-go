@@ -100,6 +100,7 @@ func (p *Player) Attack(mon *Monster, game *Game) {
 		p.AwardXP(mon.Xp, game)
 		game.dropLoot(mon)
 		game.removeMonster(mon)
+		game.UpdateMonsters()
 		return
 	}
 
@@ -112,6 +113,8 @@ func (p *Player) Attack(mon *Monster, game *Game) {
 		p.Dead = true
 		p.KilledBy = mon.Type
 	}
+
+	game.UpdateMonsters()
 }
 
 // AwardXP adds experience to the player and triggers level-ups if needed.
@@ -149,80 +152,108 @@ func (p *Player) PickUp(game *Game) {
 		game.UpdateMonsters()
 		return
 	}
+	if len(p.Inventory) >= constants.MaxInventorySize {
+		game.AddMessage("Your bag is full! (%d/%d)", len(p.Inventory), constants.MaxInventorySize)
+		return
+	}
 	p.Inventory = append(p.Inventory, item)
 	delete(game.FloorItems, p.Pos)
-	game.AddMessage("You pick up a %s.", item.Name)
+	game.AddMessage("You pick up a %s. (%d/%d)", item.Name, len(p.Inventory), constants.MaxInventorySize)
 	game.UpdateMonsters()
 }
 
-// inventoryEntry pairs an item with whether it is currently equipped.
-// The combined list (equipped first, then bag) is the canonical display/action order.
-type inventoryEntry struct {
-	item     *Item
-	equipped bool
+// equipSlotOrder is the canonical order equipment slots are shown/navigated in the inventory UI.
+var equipSlotOrder = []EquipSlot{
+	SlotHelmet, SlotAmulet, SlotCape,
+	SlotChest, SlotLegs, SlotBoots, SlotBracelet, SlotRing,
+	SlotMainHand, SlotOffHand, SlotAmmo,
 }
 
-// inventoryEntries returns equipped items (in Weapon→Armor→Ring order) then bag items.
-func (p *Player) inventoryEntries() []inventoryEntry {
-	var entries []inventoryEntry
-	for _, slot := range []EquipSlot{SlotWeapon, SlotArmor, SlotRing} {
-		if item, ok := p.Equipment[slot]; ok {
-			entries = append(entries, inventoryEntry{item: item, equipped: true})
-		}
+// isTwoHandedBlocked returns true when the current MainHand item is a two-handed weapon,
+// which prevents anything from being equipped in SlotOffHand.
+func (p *Player) isTwoHandedBlocked() bool {
+	if mh, ok := p.Equipment[SlotMainHand]; ok {
+		return mh.EquipStats != nil && mh.EquipStats.TwoHanded
 	}
-	for _, item := range p.Inventory {
-		entries = append(entries, inventoryEntry{item: item, equipped: false})
-	}
-	return entries
+	return false
 }
 
-// UseItem dispatches the action for entry idx in the combined inventory list.
-func (p *Player) UseItem(idx int, game *Game) {
-	entries := p.inventoryEntries()
-	if idx < 0 || idx >= len(entries) {
-		return
+// unequipStats reverses the stat bonuses of the item in the given slot, removes it from
+// the Equipment map, and returns the item pointer. Returns nil if the slot was empty.
+// Does NOT add the item to the bag — callers are responsible for that.
+func (p *Player) unequipStats(slot EquipSlot) *Item {
+	item, ok := p.Equipment[slot]
+	if !ok {
+		return nil
 	}
-	e := entries[idx]
-	if e.equipped {
-		p.unequip(e.item.EquipStats.Slot, game)
-		return
-	}
-	// Find the bag index for this item pointer.
-	invIdx := -1
-	for i, it := range p.Inventory {
-		if it == e.item {
-			invIdx = i
-			break
+	delete(p.Equipment, slot)
+	p.Atk -= item.EquipStats.AtkBonus
+	p.Def -= item.EquipStats.DefBonus
+	p.MaxHP -= item.EquipStats.MaxHPBonus
+	p.HP = min(p.HP, p.MaxHP)
+	return item
+}
+
+// UseItemCursor dispatches the action for the given cursor position in the inventory modal.
+// Cursor 0..10 map to equipment slots; cursor 11+ map to bag items.
+func (p *Player) UseItemCursor(cursor int, game *Game) {
+	if cursor < len(equipSlotOrder) {
+		slot := equipSlotOrder[cursor]
+		if _, ok := p.Equipment[slot]; ok {
+			p.unequip(slot, game)
 		}
-	}
-	if invIdx < 0 {
 		return
 	}
-	if e.item.EquipStats != nil {
-		p.equip(e.item, invIdx, game)
+	invIdx := cursor - len(equipSlotOrder)
+	if invIdx < 0 || invIdx >= len(p.Inventory) {
 		return
 	}
-	if e.item.UseEffect != nil {
-		p.consume(e.item, invIdx, game)
+	item := p.Inventory[invIdx]
+	if item.EquipStats != nil {
+		p.equip(item, invIdx, game)
 		return
 	}
-	if e.item.QuestData != nil {
-		game.AddMessage("The %s is a quest item and cannot be used that way.", e.item.Name)
+	if item.UseEffect != nil {
+		p.consume(item, invIdx, game)
+		return
+	}
+	if item.QuestData != nil {
+		game.AddMessage("The %s is a quest item and cannot be used that way.", item.Name)
 	}
 }
 
 // equip moves item from inventory slot invIdx into its equipment slot.
-// The old occupant (if any) is returned to the bag.
+// The previous occupant (if any) is swapped back to the bag (net-zero bag change).
 func (p *Player) equip(item *Item, invIdx int, game *Game) {
 	slot := item.EquipStats.Slot
-	if old, worn := p.Equipment[slot]; worn {
-		p.Atk -= old.EquipStats.AtkBonus
-		p.Def -= old.EquipStats.DefBonus
-		p.MaxHP -= old.EquipStats.MaxHPBonus
-		p.HP = min(p.HP, p.MaxHP)
+
+	// Prevent equipping to OffHand when a 2H weapon occupies MainHand.
+	if slot == SlotOffHand && p.isTwoHandedBlocked() {
+		game.AddMessage("Your %s requires both hands!", p.Equipment[SlotMainHand].Name)
+		return
+	}
+
+	// Equipping a 2H weapon to MainHand evicts OffHand first (needs one free bag slot).
+	if slot == SlotMainHand && item.EquipStats.TwoHanded {
+		if _, hasOH := p.Equipment[SlotOffHand]; hasOH {
+			if len(p.Inventory) >= constants.MaxInventorySize {
+				game.AddMessage("Your bag is full! Make room before equipping a two-handed weapon.")
+				return
+			}
+			old := p.unequipStats(SlotOffHand)
+			p.Inventory = append(p.Inventory, old)
+			game.AddMessage("You unequip the %s to free both hands.", old.Name)
+		}
+	}
+
+	// Evict the current occupant of the target slot back to the bag.
+	// This is a swap (net-zero), so no capacity check is needed.
+	if old := p.unequipStats(slot); old != nil {
 		p.Inventory = append(p.Inventory, old)
 		game.AddMessage("You unequip the %s.", old.Name)
 	}
+
+	// Equip the new item.
 	p.Equipment[slot] = item
 	p.Atk += item.EquipStats.AtkBonus
 	p.Def += item.EquipStats.DefBonus
@@ -230,7 +261,6 @@ func (p *Player) equip(item *Item, invIdx int, game *Game) {
 	p.HP = min(p.HP+item.EquipStats.MaxHPBonus, p.MaxHP)
 	p.Inventory = append(p.Inventory[:invIdx], p.Inventory[invIdx+1:]...)
 	game.AddMessage("You equip the %s. (%s)", item.Name, item.Description())
-	game.ShowInventory = false
 	game.UpdateMonsters()
 }
 
@@ -240,13 +270,85 @@ func (p *Player) unequip(slot EquipSlot, game *Game) {
 	if !ok {
 		return
 	}
-	delete(p.Equipment, slot)
-	p.Atk -= item.EquipStats.AtkBonus
-	p.Def -= item.EquipStats.DefBonus
-	p.MaxHP -= item.EquipStats.MaxHPBonus
-	p.HP = min(p.HP, p.MaxHP)
+	if len(p.Inventory) >= constants.MaxInventorySize {
+		game.AddMessage("Your bag is full! Can't unequip %s.", item.Name)
+		return
+	}
+	item = p.unequipStats(slot)
 	p.Inventory = append(p.Inventory, item)
 	game.AddMessage("You unequip the %s.", item.Name)
+	game.UpdateMonsters()
+}
+
+// DropItem places the item at the cursor onto the floor at the player's position.
+// Works for both equipment slots (unequips first) and bag items.
+func (p *Player) DropItem(cursor int, game *Game) {
+	if _, occupied := game.FloorItems[p.Pos]; occupied {
+		game.AddMessage("There is already an item here.")
+		return
+	}
+	if cursor < len(equipSlotOrder) {
+		slot := equipSlotOrder[cursor]
+		item, ok := p.Equipment[slot]
+		if !ok {
+			return
+		}
+		item = p.unequipStats(slot)
+		game.FloorItems[p.Pos] = item
+		game.AddMessage("You drop the %s.", item.Name)
+	} else {
+		invIdx := cursor - len(equipSlotOrder)
+		if invIdx < 0 || invIdx >= len(p.Inventory) {
+			return
+		}
+		item := p.Inventory[invIdx]
+		if item.QuestData != nil && !item.QuestData.Droppable {
+			game.AddMessage("You cannot drop the %s.", item.Name)
+			return
+		}
+		p.Inventory = append(p.Inventory[:invIdx], p.Inventory[invIdx+1:]...)
+		game.FloorItems[p.Pos] = item
+		game.AddMessage("You drop the %s.", item.Name)
+	}
+	total := len(equipSlotOrder) + len(p.Inventory)
+	if game.InvCursor >= total && total > 0 {
+		game.InvCursor = total - 1
+	}
+	game.UpdateMonsters()
+}
+
+// DestroyItem permanently removes the item at the cursor from the game.
+// Works for both equipment slots (unequips first, no bag drop) and bag items.
+func (p *Player) DestroyItem(cursor int, game *Game) {
+	if cursor < len(equipSlotOrder) {
+		slot := equipSlotOrder[cursor]
+		item, ok := p.Equipment[slot]
+		if !ok {
+			return
+		}
+		if item.QuestData != nil && !item.QuestData.Droppable {
+			game.AddMessage("The %s cannot be destroyed.", item.Name)
+			return
+		}
+		p.unequipStats(slot)
+		game.AddMessage("You destroy the %s.", item.Name)
+	} else {
+		invIdx := cursor - len(equipSlotOrder)
+		if invIdx < 0 || invIdx >= len(p.Inventory) {
+			return
+		}
+		item := p.Inventory[invIdx]
+		if item.QuestData != nil && !item.QuestData.Droppable {
+			game.AddMessage("The %s cannot be destroyed.", item.Name)
+			return
+		}
+		p.Inventory = append(p.Inventory[:invIdx], p.Inventory[invIdx+1:]...)
+		game.AddMessage("You destroy the %s.", item.Name)
+	}
+	total := len(equipSlotOrder) + len(p.Inventory)
+	if game.InvCursor >= total && total > 0 {
+		game.InvCursor = total - 1
+	}
 	game.UpdateMonsters()
 }
 
@@ -289,6 +391,5 @@ func (p *Player) consume(item *Item, invIdx int, game *Game) {
 		game.AddMessage("You %s the %s and vanish in a flash!", verb, item.Name)
 	}
 	p.Inventory = append(p.Inventory[:invIdx], p.Inventory[invIdx+1:]...)
-	game.ShowInventory = false
 	game.UpdateMonsters()
 }

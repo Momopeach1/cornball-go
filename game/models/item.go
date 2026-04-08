@@ -24,20 +24,44 @@ const (
 type EquipSlot int
 
 const (
-	SlotNone EquipSlot = iota
-	SlotWeapon
-	SlotArmor
-	SlotRing
+	SlotNone     EquipSlot = iota
+	SlotHelmet             // head
+	SlotAmulet             // neck
+	SlotCape               // back
+	SlotChest              // torso
+	SlotLegs               // lower body
+	SlotBoots              // feet
+	SlotBracelet           // wrist
+	SlotRing               // finger
+	SlotMainHand           // primary weapon hand
+	SlotOffHand            // shield, off-hand tome, etc.; blocked by TwoHanded weapons
+	SlotAmmo               // arrows, bolts, etc.
 )
 
 func (s EquipSlot) String() string {
 	switch s {
-	case SlotWeapon:
-		return "Weapon"
-	case SlotArmor:
-		return "Armor"
+	case SlotHelmet:
+		return "Helmet"
+	case SlotAmulet:
+		return "Amulet"
+	case SlotCape:
+		return "Cape"
+	case SlotChest:
+		return "Chest"
+	case SlotLegs:
+		return "Legs"
+	case SlotBoots:
+		return "Boots"
+	case SlotBracelet:
+		return "Bracelet"
 	case SlotRing:
 		return "Ring"
+	case SlotMainHand:
+		return "Main Hand"
+	case SlotOffHand:
+		return "Off Hand"
+	case SlotAmmo:
+		return "Ammo"
 	}
 	return ""
 }
@@ -58,6 +82,7 @@ type EquipStats struct {
 	AtkBonus   int
 	DefBonus   int
 	MaxHPBonus int
+	TwoHanded  bool // MainHand only: occupies both hands, blocks SlotOffHand
 }
 
 // QuestData marks an item as a story/key item.
@@ -88,6 +113,9 @@ func (it *Item) Description() string {
 	if it.EquipStats != nil {
 		e := it.EquipStats
 		desc := e.Slot.String()
+		if e.TwoHanded {
+			desc += " (2H)"
+		}
 		if e.AtkBonus != 0 {
 			desc += fmt.Sprintf(" Atk%+d", e.AtkBonus)
 		}
@@ -203,14 +231,14 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			UseEffect: &UseEffect{DefBonus: 1},
 		}
 
-	// ── Weapons ──────────────────────────────────────────────────────────
+	// ── Weapons (Main Hand) ───────────────────────────────────────────────
 	case "Dagger":
 		return &Item{
 			Name:       "Dagger",
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotWeapon, AtkBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 1},
 		}
 	case "Iron Sword":
 		return &Item{
@@ -218,7 +246,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotWeapon, AtkBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 2},
 		}
 	case "Steel Sword":
 		return &Item{
@@ -226,17 +254,61 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotWeapon, AtkBonus: 4},
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 4},
+		}
+	case "Battle Axe":
+		return &Item{
+			Name:       "Battle Axe",
+			Category:   CategoryEquipment,
+			Glyph:      '/',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 6, TwoHanded: true},
 		}
 
-	// ── Armor ─────────────────────────────────────────────────────────────
+	// ── Off Hand ──────────────────────────────────────────────────────────
+	case "Iron Shield":
+		return &Item{
+			Name:       "Iron Shield",
+			Category:   CategoryEquipment,
+			Glyph:      '(',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotOffHand, DefBonus: 2},
+		}
+	case "Tower Shield":
+		return &Item{
+			Name:       "Tower Shield",
+			Category:   CategoryEquipment,
+			Glyph:      '(',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotOffHand, DefBonus: 3, MaxHPBonus: 5},
+		}
+
+	// ── Helmets ───────────────────────────────────────────────────────────
+	case "Leather Cap":
+		return &Item{
+			Name:       "Leather Cap",
+			Category:   CategoryEquipment,
+			Glyph:      '^',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotHelmet, DefBonus: 1},
+		}
+	case "Iron Helmet":
+		return &Item{
+			Name:       "Iron Helmet",
+			Category:   CategoryEquipment,
+			Glyph:      '^',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotHelmet, DefBonus: 2},
+		}
+
+	// ── Chest ─────────────────────────────────────────────────────────────
 	case "Leather Armor":
 		return &Item{
 			Name:       "Leather Armor",
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotArmor, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 1},
 		}
 	case "Chain Mail":
 		return &Item{
@@ -244,7 +316,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotArmor, DefBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 2},
 		}
 	case "Plate Armor":
 		return &Item{
@@ -252,7 +324,57 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotArmor, DefBonus: 3, MaxHPBonus: 5},
+			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 3, MaxHPBonus: 5},
+		}
+
+	// ── Legs ──────────────────────────────────────────────────────────────
+	case "Leather Leggings":
+		return &Item{
+			Name:       "Leather Leggings",
+			Category:   CategoryEquipment,
+			Glyph:      '[',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotLegs, DefBonus: 1},
+		}
+
+	// ── Boots ─────────────────────────────────────────────────────────────
+	case "Leather Boots":
+		return &Item{
+			Name:       "Leather Boots",
+			Category:   CategoryEquipment,
+			Glyph:      '}',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotBoots, DefBonus: 1},
+		}
+
+	// ── Cape ──────────────────────────────────────────────────────────────
+	case "Leather Cape":
+		return &Item{
+			Name:       "Leather Cape",
+			Category:   CategoryEquipment,
+			Glyph:      '(',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotCape, DefBonus: 1},
+		}
+
+	// ── Amulets ───────────────────────────────────────────────────────────
+	case "Silver Amulet":
+		return &Item{
+			Name:       "Silver Amulet",
+			Category:   CategoryEquipment,
+			Glyph:      '"',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotAmulet, MaxHPBonus: 5},
+		}
+
+	// ── Bracelets ─────────────────────────────────────────────────────────
+	case "Silver Bracelet":
+		return &Item{
+			Name:       "Silver Bracelet",
+			Category:   CategoryEquipment,
+			Glyph:      '"',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotBracelet, AtkBonus: 1},
 		}
 
 	// ── Rings ─────────────────────────────────────────────────────────────

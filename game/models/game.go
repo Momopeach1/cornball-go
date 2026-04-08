@@ -45,6 +45,8 @@ type Game struct {
 	MonstersKilled   int                             // total monsters defeated this run
 	FloorItems       map[gruid.Point]*Item           // items currently on the floor
 	ShowInventory    bool                            // whether the inventory panel is open
+	InvCursor        int                             // cursor row in the inventory modal (equipment slots first, then bag)
+	InvScroll        int                             // scroll offset into the bag section of the inventory modal
 	PromptTransition bool                            // asks for floor transition confirmation
 	PromptDelta      int                             // +1 down, -1 up
 	PromptStairPos   gruid.Point                     // stair position currently being confirmed
@@ -142,6 +144,8 @@ func (m *Game) restart() {
 	m.PromptDelta = 0
 	m.PromptStairPos = gruid.Point{}
 	m.ShowInventory = false
+	m.InvCursor = 0
+	m.InvScroll = 0
 	m.LogPanel = NewLogPanel()
 	m.Player = nil
 	m.InitializeMap()

@@ -245,11 +245,32 @@ func (m *Game) drawGameOver() {
 func (m *Game) drawInventory() {
 	sz := m.Grid.Size()
 	p := m.Player
-	entries := p.inventoryEntries()
 
-	contentRows := max(1, len(entries))
-	boxW := 58
-	boxH := contentRows + 4 // title + items + spacer + footer
+	// Clamp cursor to valid range.
+	nSlots := len(equipSlotOrder) // 11
+	total := nSlots + len(p.Inventory)
+	if total == 0 {
+		total = nSlots
+	}
+	if m.InvCursor >= total {
+		m.InvCursor = total - 1
+	}
+
+	visibleBag := min(len(p.Inventory), constants.MaxVisibleBagItems)
+	if visibleBag == 0 {
+		visibleBag = 1 // reserve 1 row for "(empty)"
+	}
+
+	// Interior row layout:
+	//   1          : title + gold
+	//   2          : "[ Equipment ]" section header
+	//   3..3+N-1   : N equipment slots
+	//   3+N        : "[ Bag k/28 ]" section header
+	//   4+N..      : bag items (scrolled window)
+	//   4+N+vis    : footer  (= boxH-2)
+	const boxW = 66
+	fixedRows := 3 + nSlots + 1            // title + equip header + slots + bag header
+	boxH := fixedRows + visibleBag + 1 + 2 // +1 footer row, +2 border rows
 	if boxH > sz.Y-2 {
 		boxH = sz.Y - 2
 	}
@@ -259,13 +280,12 @@ func (m *Game) drawInventory() {
 	bg := gruid.Style{}.WithBg(constants.ColorDark)
 	hl := bg.WithFg(constants.ColorPlayer)
 
-	// Fill.
+	// Fill and draw border.
 	for y := y0; y < y0+boxH; y++ {
 		for x := x0; x < x0+boxW; x++ {
 			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
 		}
 	}
-	// Border.
 	for x := x0 + 1; x < x0+boxW-1; x++ {
 		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
 		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
@@ -290,26 +310,79 @@ func (m *Game) drawInventory() {
 		}
 	}
 
+	// Title.
 	writeRow(1, fmt.Sprintf("Inventory   [ Gold: %d g ]", p.Gold), hl)
 
-	if len(entries) == 0 {
-		writeRow(2, "(empty)", bg)
+	// Equipment section.
+	writeRow(2, "[ Equipment ]", bg)
+	for i, slot := range equipSlotOrder {
+		cur := " "
+		rowSt := bg
+		if m.InvCursor == i {
+			cur = ">"
+			rowSt = hl
+		}
+		var text string
+		if slot == SlotOffHand && p.isTwoHandedBlocked() {
+			text = fmt.Sprintf("%s %-9s : (locked - 2H weapon equipped)", cur, slot.String())
+		} else if item, ok := p.Equipment[slot]; ok {
+			text = fmt.Sprintf("%s %-9s : %-22s %s", cur, slot.String(), item.Name, item.Description())
+		} else {
+			text = fmt.Sprintf("%s %-9s : (none)", cur, slot.String())
+		}
+		writeRow(3+i, text, rowSt)
+	}
+
+	// Bag section.
+	bagHeaderRow := 3 + nSlots
+	bagItemStartRow := bagHeaderRow + 1
+
+	// Keep cursor in view by adjusting scroll.
+	bagIdx := m.InvCursor - nSlots
+	if bagIdx >= 0 {
+		if bagIdx < m.InvScroll {
+			m.InvScroll = bagIdx
+		}
+		if bagIdx >= m.InvScroll+constants.MaxVisibleBagItems {
+			m.InvScroll = bagIdx - constants.MaxVisibleBagItems + 1
+		}
+	}
+	maxScroll := max(0, len(p.Inventory)-constants.MaxVisibleBagItems)
+	if m.InvScroll > maxScroll {
+		m.InvScroll = maxScroll
+	}
+
+	bagHeader := fmt.Sprintf("[ Bag %d/%d ]", len(p.Inventory), constants.MaxInventorySize)
+	if m.InvScroll > 0 {
+		bagHeader += " (^ more)"
+	}
+	writeRow(bagHeaderRow, bagHeader, bg)
+
+	if len(p.Inventory) == 0 {
+		writeRow(bagItemStartRow, "  (empty)", bg)
 	} else {
-		maxItems := boxH - 4
-		for i, e := range entries {
-			if i >= maxItems {
+		for vi := 0; vi < visibleBag; vi++ {
+			ii := m.InvScroll + vi
+			if ii >= len(p.Inventory) {
 				break
 			}
-			badge := "   "
-			if e.equipped {
-				badge = "[E]"
+			item := p.Inventory[ii]
+			cur := " "
+			rowSt := bg.WithFg(item.Color)
+			if m.InvCursor == nSlots+ii {
+				cur = ">"
+				rowSt = hl
 			}
-			label := fmt.Sprintf("%c) %s %-22s %s", rune('a'+i), badge, e.item.Name, e.item.Description())
-			writeRow(2+i, label, bg.WithFg(e.item.Color))
+			text := fmt.Sprintf("%s %-22s %s", cur, item.Name, item.Description())
+			writeRow(bagItemStartRow+vi, text, rowSt)
+		}
+		if m.InvScroll+constants.MaxVisibleBagItems < len(p.Inventory) {
+			writeRow(bagItemStartRow+visibleBag-1, "  ... (v more)", bg)
 		}
 	}
 
-	writeRow(boxH-2, "[letter] use/equip/unequip   [i/Esc] close", bg)
+	// Footer.
+	writeRow(boxH-2, "[j/k/\u2191\u2193] nav   [Enter] use/equip   [d] drop   [x] destroy   [i/Esc] close", bg)
 }
 
 func (m *Game) updateCamera() {
