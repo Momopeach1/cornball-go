@@ -22,16 +22,24 @@ const (
 )
 
 // Those constants represent the different types of terrains in the map grid.
-// We use the second bit for marking a cell explored or not.
 const (
 	Wall rl.Cell = iota
 	Ground
-	Explored rl.Cell = 0b10
+	StairsDown
+	StairsUp
 )
+
+// Explored is a bit flag layered on top of terrain values.
+const Explored rl.Cell = 0b100
 
 const (
 	ScreenWidth  = 100
 	ScreenHeight = 30
+)
+
+const (
+	MaxInventorySize   = 28 // max items in the bag (equipment slots are separate)
+	MaxVisibleBagItems = 11 // max bag rows visible in inventory modal at once
 )
 
 const (
