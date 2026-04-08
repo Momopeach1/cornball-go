@@ -149,6 +149,17 @@ func (m *Game) updateMsgMouse(msg gruid.MsgMouse) gruid.Effect {
 		}
 	}
 
+	// Handle wheel scroll on the log bar before any map coordinate conversion.
+	if msg.P.Y == 0 {
+		switch msg.Action {
+		case gruid.MouseWheelUp:
+			m.LogPanel.scrollLogUp(m, 1)
+		case gruid.MouseWheelDown:
+			m.LogPanel.scrollLogDown(m, 1)
+		}
+		return nil
+	}
+
 	mp, ok := m.screenToMapPoint(msg.P)
 	if !ok {
 		return nil
@@ -169,14 +180,6 @@ func (m *Game) updateMsgMouse(msg gruid.MsgMouse) gruid.Effect {
 			break
 		}
 		m.pathSet(mp)
-	case gruid.MouseWheelUp:
-		if msg.P.Y == 0 {
-			m.LogPanel.scrollLogUp(m, 1)
-		}
-	case gruid.MouseWheelDown:
-		if msg.P.Y == 0 {
-			m.LogPanel.scrollLogDown(m, 1)
-		}
 	}
 	return nil
 }
