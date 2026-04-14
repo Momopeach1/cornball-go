@@ -22,9 +22,62 @@ type StairEndpoint struct {
 	Pos   gruid.Point
 }
 
+type GameMode int
+
+const (
+	GameModeTitle GameMode = iota
+	GameModeCharacterCreation
+	GameModePlaying
+)
+
+type QuitAction int
+
+const (
+	QuitActionExitGame QuitAction = iota
+	QuitActionSaveAndQuit
+	QuitActionQuitToTitle
+)
+
+var pauseMenuEntries = []string{
+	"Resume",
+	"Save",
+	"Save and Quit",
+	"Quit to Title",
+}
+
+var titleMenuEntries = []string{
+	"New Game",
+	"Load Game",
+	"Options",
+	"Quit",
+}
+
+type CreationStep struct {
+	ID          string
+	Title       string
+	Description string
+	Options     []string
+}
+
+var defaultCreationSteps = []CreationStep{
+	{
+		ID:          "class",
+		Title:       "Choose Your Class",
+		Description: "Select a class. More creation steps will be added later.",
+		Options:     []string{"Paladin", "Wizard", "Rogue", "Archer"},
+	},
+}
+
 // Game represents our main application state.
 type Game struct {
 	Grid             gruid.Grid                      // drawing grid
+	Mode             GameMode                        // current high-level game mode (title or playing)
+	TitleCursor      int                             // highlighted entry in title menu
+	CreationSteps    []CreationStep                  // step sequence for character creation flow
+	CreationStepIdx  int                             // active step index in character creation
+	CreationCursor   int                             // selected option index in active creation step
+	CreationChoices  map[string]int                  // chosen option index per step ID
+	CurrentProfile   *CharacterProfile               // profile used to initialize new runs
 	Move             AutoMove                        // automatic movement
 	Pr               *paths.PathRange                // path finding in the grid range
 	Path             []gruid.Point                   // current path (reverse highlighting)
@@ -47,9 +100,18 @@ type Game struct {
 	ShowInventory    bool                            // whether the inventory panel is open
 	InvCursor        int                             // cursor row in the inventory modal (equipment slots first, then bag)
 	InvScroll        int                             // scroll offset into the bag section of the inventory modal
+	PauseMenu        bool                            // whether in-game pause menu is open
+	PauseCursor      int                             // highlighted entry in pause menu
 	PromptTransition bool                            // asks for floor transition confirmation
 	PromptDelta      int                             // +1 down, -1 up
 	PromptStairPos   gruid.Point                     // stair position currently being confirmed
+	QuitConfirm      bool                            // whether quit confirmation modal is open
+	QuitAction       QuitAction                      // selected quit action to execute on confirmation
+	QuitFromPause    bool                            // return to pause menu on quit cancellation
+	DirtyRun         bool                            // whether there are unsaved changes in current run
+	TargetMode       bool                            // whether ranged targeting mode is active
+	TargetCursor     gruid.Point                     // cursor position during targeting mode
+	DebugMode        bool                            // enables debug-only conveniences at runtime
 }
 
 // NewGame creates and initializes a new Game instance.
@@ -61,6 +123,9 @@ func NewGame(gd gruid.Grid) *Game {
 		StairLinks: make(map[StairEndpoint]StairEndpoint),
 	}
 	g.InitializeMap() // Call the initialization method here
+	g.Mode = GameModeTitle
+	g.TitleCursor = 0
+	g.DirtyRun = false
 	return g
 }
 
@@ -73,12 +138,18 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 	case gruid.MsgKeyDown:
 		return m.updateMsgKeyDown(msg)
 	case gruid.MsgMouse:
-		if m.Player.Dead || m.PromptTransition || m.ShowInventory {
+		if m.Mode != GameModePlaying {
+			return nil
+		}
+		if m.Player.Dead || m.PromptTransition || m.ShowInventory || m.TargetMode || m.PauseMenu || m.QuitConfirm {
 			return nil
 		}
 		return m.updateMsgMouse(msg)
 	case MsgAutoMove:
-		if m.Player.Dead || m.PromptTransition || m.ShowInventory {
+		if m.Mode != GameModePlaying {
+			return nil
+		}
+		if m.Player.Dead || m.PromptTransition || m.ShowInventory || m.TargetMode || m.PauseMenu || m.QuitConfirm {
 			return nil
 		}
 		return m.updateMsgAutomove(msg)
@@ -88,14 +159,37 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 
 func (m *Game) InitializeMap() {
 	m.initializeFloor(false)
+	m.DirtyRun = true
+	if m.DebugMode && m.Player != nil && len(m.Player.Inventory) == 0 {
+		m.Player.DebugFillInventory(m)
+		m.AddMessage("Debug mode enabled.")
+	}
 }
 
 // Draw implements gruid.Model.Draw.
 func (m *Game) Draw() gruid.Grid {
+	if m.Mode == GameModeTitle {
+		m.drawTitleScreen()
+		if m.QuitConfirm {
+			m.drawQuitConfirm()
+		}
+		return m.Grid
+	}
+	if m.Mode == GameModeCharacterCreation {
+		m.drawCharacterCreationScreen()
+		if m.QuitConfirm {
+			m.drawQuitConfirm()
+		}
+		return m.Grid
+	}
+
 	m.drawMapLayer()
 	m.drawItemLayer()
 	m.drawMonsterLayer()
 	m.drawPathLayer()
+	if m.TargetMode {
+		m.drawTargetLayer()
+	}
 	m.LogPanel.drawMessageLog(m)
 	m.drawHUD()
 	if m.Player.Dead {
@@ -104,6 +198,12 @@ func (m *Game) Draw() gruid.Grid {
 		m.drawTransitionPrompt()
 	} else if m.ShowInventory {
 		m.drawInventory()
+	}
+	if m.PauseMenu {
+		m.drawPauseMenu()
+	}
+	if m.QuitConfirm {
+		m.drawQuitConfirm()
 	}
 	return m.Grid
 }
@@ -134,6 +234,7 @@ func (m *Game) playerCanActAt(p gruid.Point) bool {
 
 func (m *Game) restart() {
 	m.MonstersKilled = 0
+	m.Mode = GameModePlaying
 	m.Floor = 1
 	m.EntryStair = constants.Ground
 	m.EntryPos = gruid.Point{}
@@ -146,11 +247,121 @@ func (m *Game) restart() {
 	m.ShowInventory = false
 	m.InvCursor = 0
 	m.InvScroll = 0
+	m.PauseMenu = false
+	m.PauseCursor = 0
+	m.TargetMode = false
+	m.TargetCursor = gruid.Point{}
+	m.QuitConfirm = false
+	m.QuitAction = QuitActionExitGame
+	m.QuitFromPause = false
+	m.DirtyRun = false
 	m.LogPanel = NewLogPanel()
 	m.Player = nil
 	m.InitializeMap()
+	if m.CurrentProfile != nil && m.Player != nil {
+		m.Player.ApplyCharacterProfile(*m.CurrentProfile, m)
+	}
 }
 
 func (m *Game) AddMessage(format string, args ...any) {
 	m.LogPanel.AddMessage(m, format, args...)
+}
+
+func (m *Game) openPauseMenu() {
+	m.stopAuto()
+	m.Path = nil
+	m.ShowInventory = false
+	m.TargetMode = false
+	m.PauseMenu = true
+	if m.PauseCursor < 0 || m.PauseCursor >= len(pauseMenuEntries) {
+		m.PauseCursor = 0
+	}
+}
+
+func (m *Game) requestQuitConfirm(action QuitAction, fromPause bool) {
+	m.QuitConfirm = true
+	m.QuitAction = action
+	m.QuitFromPause = fromPause
+	if fromPause {
+		m.PauseMenu = false
+	}
+}
+
+func (m *Game) saveRun() bool {
+	// Save system is not implemented yet.
+	m.AddMessage("Save is not implemented yet.")
+	return false
+}
+
+func (m *Game) performQuitAction() gruid.Effect {
+	switch m.QuitAction {
+	case QuitActionSaveAndQuit:
+		m.saveRun()
+		return gruid.End()
+	case QuitActionQuitToTitle:
+		m.enterTitleScreen()
+		m.PauseMenu = false
+		m.QuitConfirm = false
+		return nil
+	default:
+		return gruid.End()
+	}
+}
+
+func (m *Game) enterTitleScreen() {
+	m.stopAuto()
+	m.Path = nil
+	m.Mode = GameModeTitle
+	m.TitleCursor = 0
+	m.PauseMenu = false
+	m.ShowInventory = false
+	m.TargetMode = false
+	m.PromptTransition = false
+	m.QuitConfirm = false
+}
+
+func (m *Game) beginCharacterCreation() {
+	m.stopAuto()
+	m.Path = nil
+	m.Mode = GameModeCharacterCreation
+	m.CreationSteps = append([]CreationStep(nil), defaultCreationSteps...)
+	m.CreationStepIdx = 0
+	m.CreationCursor = 0
+	m.CreationChoices = make(map[string]int)
+	m.QuitConfirm = false
+}
+
+func (m *Game) advanceCharacterCreation() {
+	if len(m.CreationSteps) == 0 || m.CreationStepIdx >= len(m.CreationSteps) {
+		return
+	}
+	step := m.CreationSteps[m.CreationStepIdx]
+	if len(step.Options) > 0 {
+		choice := m.CreationCursor
+		if choice < 0 {
+			choice = 0
+		}
+		if choice >= len(step.Options) {
+			choice = len(step.Options) - 1
+		}
+		m.CreationChoices[step.ID] = choice
+	}
+	m.CreationStepIdx++
+	if m.CreationStepIdx >= len(m.CreationSteps) {
+		m.finishCharacterCreation()
+		return
+	}
+	m.CreationCursor = 0
+}
+
+func (m *Game) finishCharacterCreation() {
+	idx := m.CreationChoices["class"]
+	classList := ClassTemplates()
+	if idx < 0 || idx >= len(classList) {
+		idx = 0
+	}
+	profile := ProfileFromClassTemplate(classList[idx])
+	m.CurrentProfile = &profile
+	m.restart()
+	m.AddMessage("You begin your journey as a %s.", profile.Class)
 }

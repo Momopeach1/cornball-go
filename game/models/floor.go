@@ -128,7 +128,7 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 	}
 
 	// Add some monsters.
-	for range 10 {
+	for range constants.BaseMonsterCount {
 		mp := utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
 		for mp == m.Player.Pos || utils.Cell(m.Mapgd.At(mp)) == constants.StairsDown || utils.Cell(m.Mapgd.At(mp)) == constants.StairsUp {
 			mp = utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)

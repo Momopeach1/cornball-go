@@ -18,6 +18,7 @@ type MonsterDef struct {
 	Atk       int
 	Def       int
 	Xp        int
+	Ranged    *RangedStats
 	LootTable []string
 }
 
@@ -31,7 +32,7 @@ var (
 		Atk:       3,
 		Def:       1,
 		Xp:        2,
-		LootTable: []string{"Gold Coin", "Health Potion", "Dagger"},
+		LootTable: []string{"Gold Coin", "Health Potion", "Dagger", "Arrow Bundle"},
 	}
 	OrcDef = MonsterDef{
 		Name:      "Orc",
@@ -41,7 +42,7 @@ var (
 		Atk:       5,
 		Def:       2,
 		Xp:        5,
-		LootTable: []string{"Gold Pile", "Health Potion", "Iron Sword", "Leather Armor", "Scroll of Teleport", "Potion of Strength"},
+		LootTable: []string{"Gold Pile", "Health Potion", "Iron Sword", "Leather Armor", "Scroll of Teleport", "Potion of Strength", "Shortbow", "Arrow Bundle"},
 	}
 	TrollDef = MonsterDef{
 		Name:      "Troll",
@@ -51,7 +52,39 @@ var (
 		Atk:       7,
 		Def:       3,
 		Xp:        10,
-		LootTable: []string{"Gold Pile", "Greater Health Potion", "Chain Mail", "Scroll of Protection", "Potion of Fortitude", "Ring of Vitality"},
+		LootTable: []string{"Gold Pile", "Greater Health Potion", "Chain Mail", "Scroll of Protection", "Potion of Fortitude", "Ring of Vitality", "Longbow", "Wand of Sparks", "Arrow Bundle"},
+	}
+	GoblinArcherDef = MonsterDef{
+		Name:  "Goblin Archer",
+		Glyph: 'a',
+		Color: constants.ColorRanged,
+		HP:    8,
+		Atk:   3,
+		Def:   1,
+		Xp:    4,
+		Ranged: &RangedStats{
+			MaxRange:       7,
+			ProjectileKind: ProjectileArrow,
+			AmmoSource:     AmmoInfinite,
+			BaseRangedAtk:  2,
+		},
+		LootTable: []string{"Gold Coin", "Arrow Bundle", "Barbed Arrows", "Shortbow", "Health Potion"},
+	}
+	OrcShamanDef = MonsterDef{
+		Name:  "Orc Shaman",
+		Glyph: 'S',
+		Color: constants.ColorRanged,
+		HP:    14,
+		Atk:   4,
+		Def:   2,
+		Xp:    8,
+		Ranged: &RangedStats{
+			MaxRange:       8,
+			ProjectileKind: ProjectileSpell,
+			AmmoSource:     AmmoInfinite,
+			BaseRangedAtk:  3,
+		},
+		LootTable: []string{"Gold Pile", "Wand of Sparks", "Potion of Fortitude", "Scroll of Protection", "Barbed Arrows"},
 	}
 )
 
@@ -67,10 +100,16 @@ type Monster struct {
 	HP          int      // Health
 	Atk         int      // Attack power
 	Def         int      // Defense
+	Ranged      *RangedStats
 }
 
 // NewMonster creates a monster from a MonsterDef at a given position.
 func NewMonster(pos gruid.Point, def MonsterDef) *Monster {
+	var rs *RangedStats
+	if def.Ranged != nil {
+		clone := *def.Ranged
+		rs = &clone
+	}
 	return &Monster{
 		Pos:         pos,
 		LastSeenPos: pos,
@@ -82,6 +121,7 @@ func NewMonster(pos gruid.Point, def MonsterDef) *Monster {
 		Def:         def.Def,
 		Xp:          def.Xp,
 		LootTable:   def.LootTable,
+		Ranged:      rs,
 	}
 }
 
@@ -95,6 +135,16 @@ func NewOrc(pos gruid.Point) *Monster {
 	return NewMonster(pos, OrcDef)
 }
 
+// NewGoblinArcher creates a Goblin Archer at the given position.
+func NewGoblinArcher(pos gruid.Point) *Monster {
+	return NewMonster(pos, GoblinArcherDef)
+}
+
+// NewOrcShaman creates an Orc Shaman at the given position.
+func NewOrcShaman(pos gruid.Point) *Monster {
+	return NewMonster(pos, OrcShamanDef)
+}
+
 // NewTroll creates a Troll at the given position.
 func NewTroll(pos gruid.Point) *Monster {
 	return NewMonster(pos, TrollDef)
@@ -105,21 +155,31 @@ func NewTroll(pos gruid.Point) *Monster {
 func NewMonsterForFloor(pos gruid.Point, floor int, rand *rand.Rand) *Monster {
 	switch {
 	case floor <= 2:
-		// Floors 1-2: only Goblins
+		// Floors 1-2: Goblins with occasional Goblin Archers
+		if rand.Float64() < 0.2 {
+			return NewGoblinArcher(pos)
+		}
 		return NewGoblin(pos)
 	case floor <= 4:
-		// Floors 3-4: Goblins and Orcs
-		if rand.Float64() < 0.4 {
+		// Floors 3-4: Goblins, Goblin Archers, and Orcs
+		roll := rand.Float64()
+		if roll < 0.45 {
 			return NewOrc(pos)
+		} else if roll < 0.65 {
+			return NewGoblinArcher(pos)
 		}
 		return NewGoblin(pos)
 	default:
-		// Floors 5+: all types with increasing Troll chance
+		// Floors 5+: include dedicated ranged casters/archers alongside melee types
 		roll := rand.Float64()
-		if roll < 0.3 {
+		if roll < 0.25 {
 			return NewTroll(pos)
-		} else if roll < 0.6 {
+		} else if roll < 0.5 {
 			return NewOrc(pos)
+		} else if roll < 0.7 {
+			return NewGoblinArcher(pos)
+		} else if roll < 0.85 {
+			return NewOrcShaman(pos)
 		}
 		return NewGoblin(pos)
 	}
@@ -127,12 +187,51 @@ func NewMonsterForFloor(pos gruid.Point, floor int, rand *rand.Rand) *Monster {
 
 // Update handles the monster's AI and movement.
 func (m *Monster) Update(game *Game) {
+	if m.tryRangedAttack(game) {
+		return
+	}
+
 	// Simple AI: If close to player, move toward them; else, random move
 	if utils.Distance(m.Pos, game.Player.Pos) <= 5 { // Hunt range (adjust as needed)
 		m.moveTowardPlayer(game)
 	} else {
 		m.randomMove(game)
 	}
+}
+
+func (m *Monster) canRangedAttack(game *Game) (int, bool) {
+	if m.Ranged == nil {
+		return 0, false
+	}
+	dist := utils.Distance(m.Pos, game.Player.Pos)
+	if dist == 0 || dist > m.Ranged.MaxRange {
+		return 0, false
+	}
+	if !game.lineClear(m.Pos, game.Player.Pos) {
+		return 0, false
+	}
+	return dist, true
+}
+
+func (m *Monster) tryRangedAttack(game *Game) bool {
+	dist, ok := m.canRangedAttack(game)
+	if !ok {
+		return false
+	}
+	hitChance := rangedHitChance(m.Atk, m.Ranged.BaseRangedAtk, game.Player.Def, dist)
+	if game.rollPercent() >= hitChance {
+		game.AddMessage("The %s's ranged attack misses you. (%d%% hit)", m.Type, hitChance)
+		return true
+	}
+	dmg := rangedDamage(m.Ranged.BaseRangedAtk, m.Atk, 0, game.Player.Def)
+	game.Player.HP -= dmg
+	game.AddMessage("The %s hits you at range for %d damage!", m.Type, dmg)
+	if game.Player.HP <= 0 {
+		game.AddMessage("You have been slain by the %s!", m.Type)
+		game.Player.Dead = true
+		game.Player.KilledBy = m.Type
+	}
+	return true
 }
 
 // moveTowardPlayer moves the monster one step toward the player using pathfinding.

@@ -85,6 +85,41 @@ type EquipStats struct {
 	TwoHanded  bool // MainHand only: occupies both hands, blocks SlotOffHand
 }
 
+// ProjectileKind identifies the projectile family a ranged weapon fires.
+type ProjectileKind int
+
+const (
+	ProjectileArrow ProjectileKind = iota
+	ProjectileBolt
+	ProjectileSpell
+)
+
+// AmmoSource defines where a ranged weapon consumes ammo from.
+type AmmoSource int
+
+const (
+	AmmoFromSlot AmmoSource = iota
+	AmmoFromCharges
+	AmmoInfinite
+)
+
+// RangedStats defines the ranged combat profile for a weapon.
+type RangedStats struct {
+	MaxRange       int
+	ProjectileKind ProjectileKind
+	AmmoSource     AmmoSource
+	BaseRangedAtk  int
+	Charges        int
+	MaxCharges     int
+}
+
+// AmmoStats defines stack data for equipment worn in SlotAmmo.
+type AmmoStats struct {
+	ProjectileKind ProjectileKind
+	Quantity       int
+	DamageBonus    int
+}
+
 // QuestData marks an item as a story/key item.
 type QuestData struct {
 	QuestID   string
@@ -95,14 +130,16 @@ type QuestData struct {
 // Capability is additive: the component fields (UseEffect, EquipStats, QuestData)
 // are all independently optional; nil means the item lacks that capability.
 type Item struct {
-	Name       string
-	Category   Category
-	Glyph      rune
-	Color      gruid.Color
-	GoldValue  int         // > 0 for currency items, auto-collected on pickup
-	UseEffect  *UseEffect  // non-nil if the item can be activated
-	EquipStats *EquipStats // non-nil if the item can be worn in a slot
-	QuestData  *QuestData  // non-nil for quest / key items
+	Name        string
+	Category    Category
+	Glyph       rune
+	Color       gruid.Color
+	GoldValue   int         // > 0 for currency items, auto-collected on pickup
+	UseEffect   *UseEffect  // non-nil if the item can be activated
+	EquipStats  *EquipStats // non-nil if the item can be worn in a slot
+	RangedStats *RangedStats
+	AmmoStats   *AmmoStats
+	QuestData   *QuestData // non-nil for quest / key items
 }
 
 // Description returns a short one-line summary of the item's effects.
@@ -115,6 +152,19 @@ func (it *Item) Description() string {
 		desc := e.Slot.String()
 		if e.TwoHanded {
 			desc += " (2H)"
+		}
+		if it.AmmoStats != nil {
+			desc += fmt.Sprintf(" x%d", it.AmmoStats.Quantity)
+			if it.AmmoStats.DamageBonus != 0 {
+				desc += fmt.Sprintf(" Dmg%+d", it.AmmoStats.DamageBonus)
+			}
+		}
+		if it.RangedStats != nil {
+			r := it.RangedStats
+			desc += fmt.Sprintf(" (ranged R:%d Base:%d)", r.MaxRange, r.BaseRangedAtk)
+			if r.AmmoSource == AmmoFromCharges {
+				desc += fmt.Sprintf(" C:%d/%d", r.Charges, r.MaxCharges)
+			}
 		}
 		if e.AtkBonus != 0 {
 			desc += fmt.Sprintf(" Atk%+d", e.AtkBonus)
@@ -263,6 +313,80 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Glyph:      '/',
 			Color:      constants.ColorPlayer,
 			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 6, TwoHanded: true},
+		}
+
+	// ── Bows (Ranged Main Hand) ─────────────────────────────────────────
+	case "Shortbow":
+		return &Item{
+			Name:       "Shortbow",
+			Category:   CategoryEquipment,
+			Glyph:      ')',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 2},
+			RangedStats: &RangedStats{
+				MaxRange:       8,
+				ProjectileKind: ProjectileArrow,
+				AmmoSource:     AmmoFromSlot,
+				BaseRangedAtk:  2,
+			},
+		}
+	case "Longbow":
+		return &Item{
+			Name:       "Longbow",
+			Category:   CategoryEquipment,
+			Glyph:      ')',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 4, TwoHanded: true},
+			RangedStats: &RangedStats{
+				MaxRange:       10,
+				ProjectileKind: ProjectileArrow,
+				AmmoSource:     AmmoFromSlot,
+				BaseRangedAtk:  4,
+			},
+		}
+	case "Wand of Sparks":
+		return &Item{
+			Name:       "Wand of Sparks",
+			Category:   CategoryEquipment,
+			Glyph:      '/',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 1},
+			RangedStats: &RangedStats{
+				MaxRange:       9,
+				ProjectileKind: ProjectileSpell,
+				AmmoSource:     AmmoFromCharges,
+				BaseRangedAtk:  3,
+				Charges:        8,
+				MaxCharges:     8,
+			},
+		}
+
+	// ── Ammo ─────────────────────────────────────────────────────────────
+	case "Arrow Bundle":
+		return &Item{
+			Name:       "Arrow Bundle",
+			Category:   CategoryEquipment,
+			Glyph:      '{',
+			Color:      constants.ColorLOS,
+			EquipStats: &EquipStats{Slot: SlotAmmo},
+			AmmoStats: &AmmoStats{
+				ProjectileKind: ProjectileArrow,
+				Quantity:       12,
+				DamageBonus:    0,
+			},
+		}
+	case "Barbed Arrows":
+		return &Item{
+			Name:       "Barbed Arrows",
+			Category:   CategoryEquipment,
+			Glyph:      '{',
+			Color:      constants.ColorPlayer,
+			EquipStats: &EquipStats{Slot: SlotAmmo},
+			AmmoStats: &AmmoStats{
+				ProjectileKind: ProjectileArrow,
+				Quantity:       8,
+				DamageBonus:    2,
+			},
 		}
 
 	// ── Off Hand ──────────────────────────────────────────────────────────

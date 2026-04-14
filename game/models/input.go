@@ -8,6 +8,77 @@ import (
 )
 
 func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
+	if m.QuitConfirm {
+		switch msg.Key {
+		case "y", "Y", gruid.KeyEnter:
+			m.QuitConfirm = false
+			m.QuitFromPause = false
+			return m.performQuitAction()
+		case "n", "N", gruid.KeyEscape:
+			m.QuitConfirm = false
+			if m.QuitFromPause {
+				m.PauseMenu = true
+			}
+			m.QuitFromPause = false
+		}
+		return nil
+	}
+
+	if m.Mode == GameModeTitle {
+		switch msg.Key {
+		case gruid.KeyArrowUp, "k":
+			if m.TitleCursor > 0 {
+				m.TitleCursor--
+			}
+		case gruid.KeyArrowDown, "j":
+			if m.TitleCursor < len(titleMenuEntries)-1 {
+				m.TitleCursor++
+			}
+		case gruid.KeyEnter:
+			switch m.TitleCursor {
+			case 0: // New Game
+				m.beginCharacterCreation()
+			case 1: // Load Game
+				m.AddMessage("Load Game is not implemented yet.")
+			case 2: // Options
+				m.AddMessage("Options are not implemented yet.")
+			case 3: // Quit
+				m.requestQuitConfirm(QuitActionExitGame, false)
+			}
+		case gruid.KeyEscape, "q", "Q":
+			m.requestQuitConfirm(QuitActionExitGame, false)
+		}
+		return nil
+	}
+
+	if m.Mode == GameModeCharacterCreation {
+		if m.CreationStepIdx >= len(m.CreationSteps) {
+			return nil
+		}
+		step := m.CreationSteps[m.CreationStepIdx]
+		switch msg.Key {
+		case gruid.KeyArrowUp, "k":
+			if m.CreationCursor > 0 {
+				m.CreationCursor--
+			}
+		case gruid.KeyArrowDown, "j":
+			if m.CreationCursor < len(step.Options)-1 {
+				m.CreationCursor++
+			}
+		case gruid.KeyEnter:
+			m.advanceCharacterCreation()
+		case gruid.KeyEscape:
+			if m.CreationStepIdx == 0 {
+				m.enterTitleScreen()
+			} else {
+				m.CreationStepIdx--
+				prev := m.CreationSteps[m.CreationStepIdx]
+				m.CreationCursor = m.CreationChoices[prev.ID]
+			}
+		}
+		return nil
+	}
+
 	if m.PromptTransition {
 		switch msg.Key {
 		case "y", "Y", gruid.KeyEnter:
@@ -31,7 +102,34 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 		case "r", "R":
 			m.restart()
 		case "Q", "q", gruid.KeyEscape:
-			return gruid.End()
+			m.requestQuitConfirm(QuitActionExitGame, false)
+		}
+		return nil
+	}
+
+	if m.PauseMenu {
+		switch msg.Key {
+		case gruid.KeyEscape:
+			m.PauseMenu = false
+		case gruid.KeyArrowUp, "k":
+			if m.PauseCursor > 0 {
+				m.PauseCursor--
+			}
+		case gruid.KeyArrowDown, "j":
+			if m.PauseCursor < len(pauseMenuEntries)-1 {
+				m.PauseCursor++
+			}
+		case gruid.KeyEnter:
+			switch m.PauseCursor {
+			case 0: // Resume
+				m.PauseMenu = false
+			case 1: // Save
+				m.saveRun()
+			case 2: // Save and Quit
+				m.requestQuitConfirm(QuitActionSaveAndQuit, true)
+			case 3: // Quit to Title
+				m.requestQuitConfirm(QuitActionQuitToTitle, true)
+			}
 		}
 		return nil
 	}
@@ -64,6 +162,40 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 			m.Player.DropItem(m.InvCursor, m)
 		case "x", "X":
 			m.Player.DestroyItem(m.InvCursor, m)
+		}
+		return nil
+	}
+
+	// When in targeting mode, handle targeting navigation only.
+	if m.TargetMode {
+		switch msg.Key {
+		case gruid.KeyEscape, "f", "F":
+			m.TargetMode = false
+			m.AddMessage("Cancelled.")
+		case gruid.KeyArrowUp, "k":
+			next := m.TargetCursor.Shift(0, -1)
+			if m.Mapgd.Contains(next) {
+				m.TargetCursor = next
+			}
+		case gruid.KeyArrowDown, "j":
+			next := m.TargetCursor.Shift(0, 1)
+			if m.Mapgd.Contains(next) {
+				m.TargetCursor = next
+			}
+		case gruid.KeyArrowLeft, "h":
+			next := m.TargetCursor.Shift(-1, 0)
+			if m.Mapgd.Contains(next) {
+				m.TargetCursor = next
+			}
+		case gruid.KeyArrowRight, "l":
+			next := m.TargetCursor.Shift(1, 0)
+			if m.Mapgd.Contains(next) {
+				m.TargetCursor = next
+			}
+		case gruid.KeyTab:
+			m.CycleTarget()
+		case gruid.KeyEnter:
+			m.Player.FireRanged(m)
 		}
 		return nil
 	}
@@ -103,8 +235,18 @@ func (m *Game) updateMsgKeyDown(msg gruid.MsgKeyDown) gruid.Effect {
 		m.InvScroll = 0
 		m.ShowInventory = true
 		return nil
+	case "f", "F":
+		if _, ok := m.Player.rangedWeapon(); !ok {
+			m.AddMessage("You have no ranged weapon equipped.")
+		} else {
+			m.stopAuto()
+			m.Path = nil
+			m.EnterTargetMode()
+		}
+		return nil
 	case "Q", "q", gruid.KeyEscape:
-		return gruid.End()
+		m.openPauseMenu()
+		return nil
 	}
 	if pdelta.X != 0 || pdelta.Y != 0 {
 		np := m.Player.Pos.Add(pdelta)

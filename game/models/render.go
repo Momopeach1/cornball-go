@@ -8,6 +8,158 @@ import (
 	"github.com/Momopeach1/cornball-go/game/utils"
 )
 
+func (m *Game) drawTitleScreen() {
+	sz := m.Grid.Size()
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	for y := 0; y < sz.Y; y++ {
+		for x := 0; x < sz.X; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+
+	boxW := 44
+	boxH := 12
+	x0 := (sz.X - boxW) / 2
+	y0 := (sz.Y - boxH) / 2
+
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeCentered := func(row int, text string, st gruid.Style) {
+		cx := x0 + (boxW-len(text))/2
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	writeCentered(1, "CORNBALL", hl)
+	writeCentered(2, "A tiny roguelike", bg)
+	for i, entry := range titleMenuEntries {
+		st := bg
+		if i == m.TitleCursor {
+			st = hl
+		}
+		row := 4 + i
+		cx := x0 + (boxW-len(entry))/2
+		for _, r := range entry {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+		selX := x0 + (boxW-len(entry))/2 - 2
+		if selX > x0 {
+			selRune := ' '
+			if i == m.TitleCursor {
+				selRune = '>'
+			}
+			m.Grid.Set(gruid.Point{X: selX, Y: y0 + row}, gruid.Cell{Rune: selRune, Style: st})
+		}
+	}
+	writeCentered(boxH-2, "[j/k] nav   [Enter] select", bg)
+}
+
+func (m *Game) drawCharacterCreationScreen() {
+	sz := m.Grid.Size()
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	for y := 0; y < sz.Y; y++ {
+		for x := 0; x < sz.X; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+
+	if m.CreationStepIdx < 0 || m.CreationStepIdx >= len(m.CreationSteps) {
+		return
+	}
+	step := m.CreationSteps[m.CreationStepIdx]
+
+	boxW := 70
+	boxH := 16
+	x0 := (sz.X - boxW) / 2
+	y0 := (sz.Y - boxH) / 2
+
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeCentered := func(row int, text string, st gruid.Style) {
+		cx := x0 + (boxW-len(text))/2
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	writeCentered(1, "Character Creation", hl)
+	writeCentered(2, fmt.Sprintf("Step %d/%d", m.CreationStepIdx+1, len(m.CreationSteps)), bg)
+	writeCentered(3, step.Title, hl)
+	writeCentered(4, step.Description, bg)
+
+	for i, option := range step.Options {
+		st := bg
+		if i == m.CreationCursor {
+			st = hl
+		}
+		row := 6 + i
+		cx := x0 + (boxW-len(option))/2
+		for _, r := range option {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+		selX := x0 + (boxW-len(option))/2 - 2
+		if selX > x0 {
+			selRune := ' '
+			if i == m.CreationCursor {
+				selRune = '>'
+			}
+			m.Grid.Set(gruid.Point{X: selX, Y: y0 + row}, gruid.Cell{Rune: selRune, Style: st})
+		}
+	}
+
+	if len(step.Options) > 0 {
+		if tpl, ok := ClassTemplateByName(step.Options[m.CreationCursor]); ok {
+			stats := fmt.Sprintf("HP:%d  Atk:%d  Def:%d", tpl.BaseHP, tpl.BaseAtk, tpl.BaseDef)
+			writeCentered(boxH-4, stats, bg)
+			writeCentered(boxH-3, tpl.Description, bg)
+		}
+	}
+	writeCentered(boxH-2, "[j/k] nav   [Enter] next   [Esc] back", bg)
+}
+
 func (m *Game) drawMapLayer() {
 	gridSz := m.Grid.Size()
 	viewW := gridSz.X
@@ -104,6 +256,30 @@ func (m *Game) drawItemLayer() {
 	}
 }
 
+func (m *Game) drawTargetLayer() {
+	lineSt := gruid.Style{}.WithAttrs(constants.AttrReverse)
+	cursorSt := lineSt.WithFg(constants.ColorPlayer)
+
+	// Draw aiming line from player (exclusive) to cursor (exclusive).
+	for _, p := range bresenhamLine(m.Player.Pos, m.TargetCursor) {
+		if p == m.TargetCursor {
+			continue
+		}
+		screenP := m.mapToScreenPoint(p)
+		if !m.Grid.Contains(screenP) {
+			continue
+		}
+		c := m.Grid.At(screenP)
+		m.Grid.Set(screenP, c.WithStyle(c.Style.WithAttrs(constants.AttrReverse)))
+	}
+
+	// Draw crosshair at cursor.
+	screenTo := m.mapToScreenPoint(m.TargetCursor)
+	if m.Grid.Contains(screenTo) {
+		m.Grid.Set(screenTo, gruid.Cell{Rune: 'X', Style: cursorSt})
+	}
+}
+
 func (m *Game) drawHUD() {
 	sz := m.Grid.Size()
 	if sz.Y < 2 {
@@ -188,6 +364,127 @@ func (m *Game) drawTransitionPrompt() {
 	writeRow(1, title, hl)
 	writeRow(3, action, bg)
 	writeRow(5, "[ Y ] Yes      [ N ] No", bg)
+}
+
+func (m *Game) drawPauseMenu() {
+	sz := m.Grid.Size()
+	boxW := 36
+	boxH := 11
+	x0 := (sz.X - boxW) / 2
+	viewH := sz.Y - 2 // exclude top log row and bottom HUD row
+	y0 := 1 + (viewH-boxH)/2
+
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	for y := y0; y < y0+boxH; y++ {
+		for x := x0; x < x0+boxW; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeCentered := func(row int, text string, st gruid.Style) {
+		cx := x0 + (boxW-len(text))/2
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	writeCentered(1, "Paused", hl)
+	for i, entry := range pauseMenuEntries {
+		st := bg
+		if i == m.PauseCursor {
+			st = hl
+		}
+		row := 3 + i
+		cx := x0 + (boxW-len(entry))/2
+		for _, r := range entry {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+		selX := x0 + (boxW-len(entry))/2 - 2
+		if selX > x0 {
+			selRune := ' '
+			if i == m.PauseCursor {
+				selRune = '>'
+			}
+			m.Grid.Set(gruid.Point{X: selX, Y: y0 + row}, gruid.Cell{Rune: selRune, Style: st})
+		}
+	}
+}
+
+func (m *Game) drawQuitConfirm() {
+	sz := m.Grid.Size()
+	boxW := 58
+	boxH := 9
+	x0 := (sz.X - boxW) / 2
+	viewH := sz.Y - 2 // exclude top log row and bottom HUD row
+	y0 := 1 + (viewH-boxH)/2
+
+	bg := gruid.Style{}.WithBg(constants.ColorDark)
+	hl := bg.WithFg(constants.ColorPlayer)
+
+	for y := y0; y < y0+boxH; y++ {
+		for x := x0; x < x0+boxW; x++ {
+			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: bg})
+		}
+	}
+	for x := x0 + 1; x < x0+boxW-1; x++ {
+		m.Grid.Set(gruid.Point{X: x, Y: y0}, gruid.Cell{Rune: '-', Style: bg})
+		m.Grid.Set(gruid.Point{X: x, Y: y0 + boxH - 1}, gruid.Cell{Rune: '-', Style: bg})
+	}
+	for y := y0 + 1; y < y0+boxH-1; y++ {
+		m.Grid.Set(gruid.Point{X: x0, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+		m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y}, gruid.Cell{Rune: '|', Style: bg})
+	}
+	m.Grid.Set(gruid.Point{X: x0, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+	m.Grid.Set(gruid.Point{X: x0 + boxW - 1, Y: y0 + boxH - 1}, gruid.Cell{Rune: '+', Style: bg})
+
+	writeCentered := func(row int, text string, st gruid.Style) {
+		cx := x0 + (boxW-len(text))/2
+		for _, r := range text {
+			if cx >= x0+boxW-1 {
+				break
+			}
+			m.Grid.Set(gruid.Point{X: cx, Y: y0 + row}, gruid.Cell{Rune: r, Style: st})
+			cx++
+		}
+	}
+
+	action := "exit the game"
+	switch m.QuitAction {
+	case QuitActionSaveAndQuit:
+		action = "save and quit"
+	case QuitActionQuitToTitle:
+		action = "quit to title"
+	}
+	writeCentered(1, "Are you sure?", hl)
+	writeCentered(3, fmt.Sprintf("You are about to %s.", action), bg)
+	if m.DirtyRun {
+		writeCentered(4, "Unsaved progress will be lost.", hl)
+	}
+	writeCentered(6, "[ Y ] Yes      [ N ] No", bg)
 }
 
 func (m *Game) drawGameOver() {

@@ -42,6 +42,35 @@ func NewPlayer(pos gruid.Point, fov *rl.FOV) *Player {
 	}
 }
 
+// ApplyCharacterProfile sets the player's initial stats and loadout from a
+// character profile selected during character creation.
+func (p *Player) ApplyCharacterProfile(profile CharacterProfile, game *Game) {
+	profile = profile.ClampToGameLimits()
+
+	p.MaxHP = profile.BaseHP
+	p.HP = profile.BaseHP
+	p.Atk = profile.BaseAtk
+	p.Def = profile.BaseDef
+	p.Level = 1
+	p.XP = 0
+	p.NextXP = 10
+	p.Gold = 0
+	p.Dead = false
+	p.KilledBy = ""
+	p.Equipment = make(map[EquipSlot]*Item)
+	p.Inventory = nil
+
+	for _, name := range profile.StartingItems {
+		if len(p.Inventory) >= constants.MaxInventorySize {
+			break
+		}
+		item := NewItemByName(name, game.Rand)
+		if item != nil {
+			p.Inventory = append(p.Inventory, item)
+		}
+	}
+}
+
 // Rest recovers HP based on the player's Def stat and advances the monster turn.
 // Recovery amount: 1 + Def, capped at MaxHP.
 func (p *Player) Rest(game *Game) {
@@ -350,6 +379,36 @@ func (p *Player) DestroyItem(cursor int, game *Game) {
 		game.InvCursor = total - 1
 	}
 	game.UpdateMonsters()
+}
+
+// DebugFillInventory replaces the bag with a curated test loadout so item,
+// equipment, and ranged interactions can be tested quickly.
+func (p *Player) DebugFillInventory(game *Game) {
+	loadout := []string{
+		"Dagger", "Iron Sword", "Steel Sword", "Battle Axe",
+		"Shortbow", "Longbow", "Wand of Sparks",
+		"Arrow Bundle", "Barbed Arrows",
+		"Iron Shield", "Tower Shield",
+		"Leather Cap", "Iron Helmet",
+		"Leather Armor", "Chain Mail", "Plate Armor",
+		"Leather Leggings", "Leather Boots", "Leather Cape",
+		"Silver Amulet", "Silver Bracelet", "Ring of Vitality", "Ring of Power",
+		"Health Potion", "Greater Health Potion",
+		"Potion of Strength", "Potion of Fortitude",
+		"Scroll of Teleport", "Scroll of Protection",
+	}
+
+	p.Inventory = nil
+	for _, name := range loadout {
+		if len(p.Inventory) >= constants.MaxInventorySize {
+			break
+		}
+		item := NewItemByName(name, game.Rand)
+		if item != nil {
+			p.Inventory = append(p.Inventory, item)
+		}
+	}
+	game.AddMessage("Debug loadout injected: %d items.", len(p.Inventory))
 }
 
 // consume activates a UseEffect item and removes it from the bag.
