@@ -6,13 +6,14 @@ import (
 )
 
 // maxLOS is the maximum sight range.
-const MaxLOS = 10
+const MaxLOS = 15
+const BaseMonsterCount = 50
 
-// Those constants represent the generic colors we use in this example.
 const (
 	ColorPlayer gruid.Color = 1 + iota // skip special zero value gruid.ColorDefault
 	ColorLOS
 	ColorDark
+	ColorRanged
 )
 
 // Those constants represent styling attributes.

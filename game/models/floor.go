@@ -24,7 +24,7 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 		m.FloorCache = make(map[int]*FloorState)
 	}
 	if m.Rand == nil {
-		m.Rand = rand.New(rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+		m.Rand = rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	}
 	oldPlayer := m.Player
 
@@ -128,7 +128,7 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 	}
 
 	// Add some monsters.
-	for range 10 {
+	for range constants.BaseMonsterCount {
 		mp := utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
 		for mp == m.Player.Pos || utils.Cell(m.Mapgd.At(mp)) == constants.StairsDown || utils.Cell(m.Mapgd.At(mp)) == constants.StairsUp {
 			mp = utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)

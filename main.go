@@ -15,10 +15,11 @@ import (
 
 func main() {
 	replay := flag.Bool("replay", false, "launch a replay of the session after it ends")
+	debug := flag.Bool("debug", false, "enable debug mode and inject a testing inventory loadout")
 	flag.Parse()
 
 	gd := gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
-	m := models.NewGame(gd)
+	m := models.NewGame(gd, *debug)
 
 	cfg := gruid.AppConfig{
 		Driver: driver,

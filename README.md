@@ -23,6 +23,13 @@ go build -tags=sdl
 go run -tags=sdl .
 ```
 
+## Debug Mode
+
+```bash
+go run -tags=sdl . -debug
+```
+
+
 ## Controls
 
 | Key | Action |
