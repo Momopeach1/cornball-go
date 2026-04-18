@@ -59,15 +59,20 @@ func clampInt(v, lo, hi int) int {
 	return v
 }
 
-func rangedHitChance(attackerAtk, baseRangedAtk, targetDef, dist int) int {
+func rangedHitChance(attackerPower, baseRangedAtk, targetDefense, dist int) int {
 	base := 78
-	hit := base + attackerAtk*2 + baseRangedAtk*2 - targetDef*4 - dist*3
+	hit := base + attackerPower*2 + baseRangedAtk*2 - targetDefense*4 - dist*3
 	return clampInt(hit, 35, 95)
 }
 
-// Flat ranged formula: max(0, BaseRangedAtk + attackerAtk + ammoBonus - targetDef)
-func rangedDamage(baseRangedAtk, attackerAtk, ammoBonus, targetDef int) int {
-	return max(0, baseRangedAtk+attackerAtk+ammoBonus-targetDef)
+// rangedDamagePhys resolves a physical ranged hit (arrows/bolts).
+func rangedDamagePhys(baseRangedAtk, attackerDEX, ammoBonus, targetPhysArmor int) int {
+	return max(0, baseRangedAtk+attackerDEX/2+ammoBonus-targetPhysArmor)
+}
+
+// rangedDamageMagic resolves a magical ranged hit (spells).
+func rangedDamageMagic(baseRangedAtk, attackerINT, targetMagicRes int) int {
+	return max(0, baseRangedAtk+attackerINT/2-targetMagicRes)
 }
 
 // lineClear returns true when every tile between |from| and |to| (excluding
@@ -82,6 +87,11 @@ func (m *Game) lineClear(from, to gruid.Point) bool {
 		}
 	}
 	return true
+}
+
+// transparent reports whether a cell allows line of sight through it.
+func (m *Game) transparent(p gruid.Point) bool {
+	return utils.Cell(m.Mapgd.At(p)) != constants.Wall
 }
 
 // visibleMonsters returns all monsters currently within the player's FOV and
@@ -115,11 +125,11 @@ func (m *Game) nearestMonster() *Monster {
 // nearest visible enemy (or the player's tile if none are visible).
 func (m *Game) EnterTargetMode() {
 	if nearest := m.nearestMonster(); nearest != nil {
-		m.TargetCursor = nearest.Pos
+		m.Target.Cursor = nearest.Pos
 	} else {
-		m.TargetCursor = m.Player.Pos
+		m.Target.Cursor = m.Player.Pos
 	}
-	m.TargetMode = true
+	m.Target.Active = true
 	m.AddMessage("Targeting - hjkl/arrows: move  Tab: cycle  Enter: fire  Esc: cancel")
 }
 
@@ -131,13 +141,13 @@ func (m *Game) CycleTarget() {
 		return
 	}
 	for i, mon := range vis {
-		if mon.Pos == m.TargetCursor {
-			m.TargetCursor = vis[(i+1)%len(vis)].Pos
+		if mon.Pos == m.Target.Cursor {
+			m.Target.Cursor = vis[(i+1)%len(vis)].Pos
 			return
 		}
 	}
 	// cursor was not on a monster — snap to nearest
-	m.TargetCursor = vis[0].Pos
+	m.Target.Cursor = vis[0].Pos
 }
 
 // rangedWeapon returns the ranged weapon in the player's MainHand slot, if any.
@@ -190,18 +200,24 @@ func (p *Player) consumeShotResource(game *Game, weapon *Item) bool {
 
 func (p *Player) rangedHitChance(mon *Monster, dist int, weapon *Item) int {
 	r := weapon.RangedStats
-	return rangedHitChance(p.Atk, r.BaseRangedAtk, mon.Def, dist)
+	if r.ProjectileKind == ProjectileSpell {
+		return rangedHitChance(p.INT, r.BaseRangedAtk, mon.MagicRes, dist)
+	}
+	return rangedHitChance(p.DEX, r.BaseRangedAtk, mon.PhysArmor, dist)
 }
 
-func (p *Player) rangedDamage(mon *Monster, dist int, weapon *Item) int {
+func (p *Player) rangedDamage(mon *Monster, weapon *Item) int {
 	r := weapon.RangedStats
+	if r.ProjectileKind == ProjectileSpell {
+		return rangedDamageMagic(r.BaseRangedAtk, p.INT, mon.MagicRes)
+	}
 	ammoBonus := 0
 	if r.AmmoSource == AmmoFromSlot {
 		if ammo, ok := p.Equipment[SlotAmmo]; ok && ammo.AmmoStats != nil && ammo.AmmoStats.ProjectileKind == r.ProjectileKind {
 			ammoBonus = ammo.AmmoStats.DamageBonus
 		}
 	}
-	return rangedDamage(r.BaseRangedAtk, p.Atk, ammoBonus, mon.Def)
+	return rangedDamagePhys(r.BaseRangedAtk, p.DEX, ammoBonus, mon.PhysArmor)
 }
 
 func (g *Game) rollPercent() int {
@@ -212,20 +228,20 @@ func (g *Game) rollPercent() int {
 }
 
 // FireRanged resolves a ranged attack at the current TargetCursor.
-// Damage uses the same flat formula as melee (M4 will add a proper ranged ATK stat).
+// Damage routes through rangedDamagePhys or rangedDamageMagic based on ProjectileKind.
 func (p *Player) FireRanged(game *Game) {
-	to := game.TargetCursor
+	to := game.Target.Cursor
 	weapon, ok := p.rangedWeapon()
 	if !ok {
 		game.AddMessage("You have no ranged weapon equipped.")
-		game.TargetMode = false
+		game.Target.Active = false
 		return
 	}
 	r := weapon.RangedStats
 
 	if to == p.Pos {
 		game.AddMessage("You lower your bow.")
-		game.TargetMode = false
+		game.Target.Active = false
 		return
 	}
 	if !game.Mapgd.Contains(to) {
@@ -250,7 +266,7 @@ func (p *Player) FireRanged(game *Game) {
 		return
 	}
 
-	game.TargetMode = false
+	game.Target.Active = false
 
 	mon, exists := game.MonsterPositions[to]
 	if !exists {
@@ -266,7 +282,7 @@ func (p *Player) FireRanged(game *Game) {
 		return
 	}
 
-	dmg := p.rangedDamage(mon, dist, weapon)
+	dmg := p.rangedDamage(mon, weapon)
 	mon.HP -= dmg
 	game.AddMessage("You fire your %s at the %s for %d damage! (HP: %d)", weapon.Name, mon.Type, dmg, mon.HP)
 	if mon.HP <= 0 {

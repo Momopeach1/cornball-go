@@ -70,19 +70,27 @@ func (s EquipSlot) String() string {
 // Zero values mean "no effect". Multiple fields can be combined in one item.
 type UseEffect struct {
 	HealHP     int  // flat HP recovery
-	AtkBonus   int  // permanent Atk increase
-	DefBonus   int  // permanent Def increase
-	MaxHPBonus int  // permanent MaxHP increase
+	STRBonus   int  // permanent STR increase
+	INTBonus   int  // permanent INT increase
+	VITBonus   int  // permanent VIT increase (+3 MaxHP each)
+	DEXBonus   int  // permanent DEX increase
+	MaxHPBonus int  // permanent flat MaxHP increase
+	ManaBonus  int  // permanent MaxMana increase (Phase 2 placeholder)
 	Teleport   bool // blink player to a random walkable tile
 }
 
 // EquipStats holds the passive bonuses granted while the item is worn.
 type EquipStats struct {
-	Slot       EquipSlot
-	AtkBonus   int
-	DefBonus   int
-	MaxHPBonus int
-	TwoHanded  bool // MainHand only: occupies both hands, blocks SlotOffHand
+	Slot          EquipSlot
+	DmgType       DmgType // weapon damage school; DmgNone for non-weapons
+	STRBonus      int     // added to player STR while worn
+	INTBonus      int     // added to player INT while worn
+	VITBonus      int     // added to player VIT while worn (+3 MaxHP each)
+	DEXBonus      int     // added to player DEX while worn
+	ArmorBonus    int     // flat physical armour bonus
+	MagicResBonus int     // flat magic resistance bonus
+	MaxHPBonus    int     // flat MaxHP bonus (does not affect VIT)
+	TwoHanded     bool    // MainHand only: occupies both hands, blocks SlotOffHand
 }
 
 // ProjectileKind identifies the projectile family a ranged weapon fires.
@@ -101,6 +109,16 @@ const (
 	AmmoFromSlot AmmoSource = iota
 	AmmoFromCharges
 	AmmoInfinite
+)
+
+// DmgType identifies the damage school of a weapon's attack.
+type DmgType int
+
+const (
+	DmgNone   DmgType = iota // non-weapon; armor and accessories
+	DmgPhys                  // melee physical; scales with player STR
+	DmgMagic                 // magical; scales with player INT
+	DmgRanged                // physical ranged; scales with player DEX
 )
 
 // RangedStats defines the ranged combat profile for a weapon.
@@ -166,11 +184,23 @@ func (it *Item) Description() string {
 				desc += fmt.Sprintf(" C:%d/%d", r.Charges, r.MaxCharges)
 			}
 		}
-		if e.AtkBonus != 0 {
-			desc += fmt.Sprintf(" Atk%+d", e.AtkBonus)
+		if e.STRBonus != 0 {
+			desc += fmt.Sprintf(" STR%+d", e.STRBonus)
 		}
-		if e.DefBonus != 0 {
-			desc += fmt.Sprintf(" Def%+d", e.DefBonus)
+		if e.INTBonus != 0 {
+			desc += fmt.Sprintf(" INT%+d", e.INTBonus)
+		}
+		if e.VITBonus != 0 {
+			desc += fmt.Sprintf(" VIT%+d", e.VITBonus)
+		}
+		if e.DEXBonus != 0 {
+			desc += fmt.Sprintf(" DEX%+d", e.DEXBonus)
+		}
+		if e.ArmorBonus != 0 {
+			desc += fmt.Sprintf(" Armor%+d", e.ArmorBonus)
+		}
+		if e.MagicResBonus != 0 {
+			desc += fmt.Sprintf(" MRes%+d", e.MagicResBonus)
 		}
 		if e.MaxHPBonus != 0 {
 			desc += fmt.Sprintf(" HP%+d", e.MaxHPBonus)
@@ -186,11 +216,17 @@ func (it *Item) Description() string {
 		if u.HealHP > 0 {
 			parts = append(parts, fmt.Sprintf("heals %d HP", u.HealHP))
 		}
-		if u.AtkBonus > 0 {
-			parts = append(parts, fmt.Sprintf("Atk+%d", u.AtkBonus))
+		if u.STRBonus > 0 {
+			parts = append(parts, fmt.Sprintf("STR+%d", u.STRBonus))
 		}
-		if u.DefBonus > 0 {
-			parts = append(parts, fmt.Sprintf("Def+%d", u.DefBonus))
+		if u.INTBonus > 0 {
+			parts = append(parts, fmt.Sprintf("INT+%d", u.INTBonus))
+		}
+		if u.VITBonus > 0 {
+			parts = append(parts, fmt.Sprintf("VIT+%d", u.VITBonus))
+		}
+		if u.DEXBonus > 0 {
+			parts = append(parts, fmt.Sprintf("DEX+%d", u.DEXBonus))
 		}
 		if u.MaxHPBonus > 0 {
 			parts = append(parts, fmt.Sprintf("MaxHP+%d", u.MaxHPBonus))
@@ -252,7 +288,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:  CategoryConsumable,
 			Glyph:     '!',
 			Color:     constants.ColorLOS,
-			UseEffect: &UseEffect{AtkBonus: 1},
+			UseEffect: &UseEffect{STRBonus: 1},
 		}
 	case "Potion of Fortitude":
 		return &Item{
@@ -278,7 +314,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:  CategoryConsumable,
 			Glyph:     '?',
 			Color:     constants.ColorLOS,
-			UseEffect: &UseEffect{DefBonus: 1},
+			UseEffect: &UseEffect{VITBonus: 1},
 		}
 
 	// ── Weapons (Main Hand) ───────────────────────────────────────────────
@@ -288,7 +324,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgPhys, STRBonus: 1},
 		}
 	case "Iron Sword":
 		return &Item{
@@ -296,7 +332,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgPhys, STRBonus: 2},
 		}
 	case "Steel Sword":
 		return &Item{
@@ -304,7 +340,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 4},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgPhys, STRBonus: 4},
 		}
 	case "Battle Axe":
 		return &Item{
@@ -312,7 +348,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 6, TwoHanded: true},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgPhys, STRBonus: 6, TwoHanded: true},
 		}
 
 	// ── Bows (Ranged Main Hand) ─────────────────────────────────────────
@@ -322,7 +358,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      ')',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgRanged, DEXBonus: 2},
 			RangedStats: &RangedStats{
 				MaxRange:       8,
 				ProjectileKind: ProjectileArrow,
@@ -336,7 +372,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      ')',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 4, TwoHanded: true},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgRanged, DEXBonus: 4, TwoHanded: true},
 			RangedStats: &RangedStats{
 				MaxRange:       10,
 				ProjectileKind: ProjectileArrow,
@@ -350,15 +386,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '/',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotMainHand, AtkBonus: 1},
-			RangedStats: &RangedStats{
-				MaxRange:       9,
-				ProjectileKind: ProjectileSpell,
-				AmmoSource:     AmmoFromCharges,
-				BaseRangedAtk:  3,
-				Charges:        8,
-				MaxCharges:     8,
-			},
+			EquipStats: &EquipStats{Slot: SlotMainHand, DmgType: DmgMagic, INTBonus: 1},
 		}
 
 	// ── Ammo ─────────────────────────────────────────────────────────────
@@ -396,7 +424,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '(',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotOffHand, DefBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotOffHand, ArmorBonus: 2},
 		}
 	case "Tower Shield":
 		return &Item{
@@ -404,7 +432,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '(',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotOffHand, DefBonus: 3, MaxHPBonus: 5},
+			EquipStats: &EquipStats{Slot: SlotOffHand, ArmorBonus: 3, MaxHPBonus: 5},
 		}
 
 	// ── Helmets ───────────────────────────────────────────────────────────
@@ -414,7 +442,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '^',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotHelmet, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotHelmet, ArmorBonus: 1},
 		}
 	case "Iron Helmet":
 		return &Item{
@@ -422,7 +450,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '^',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotHelmet, DefBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotHelmet, ArmorBonus: 2},
 		}
 
 	// ── Chest ─────────────────────────────────────────────────────────────
@@ -432,7 +460,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotChest, ArmorBonus: 1},
 		}
 	case "Chain Mail":
 		return &Item{
@@ -440,7 +468,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotChest, ArmorBonus: 2},
 		}
 	case "Plate Armor":
 		return &Item{
@@ -448,7 +476,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorPlayer,
-			EquipStats: &EquipStats{Slot: SlotChest, DefBonus: 3, MaxHPBonus: 5},
+			EquipStats: &EquipStats{Slot: SlotChest, ArmorBonus: 3, MaxHPBonus: 5},
 		}
 
 	// ── Legs ──────────────────────────────────────────────────────────────
@@ -458,7 +486,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '[',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotLegs, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotLegs, ArmorBonus: 1},
 		}
 
 	// ── Boots ─────────────────────────────────────────────────────────────
@@ -468,7 +496,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '}',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotBoots, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotBoots, ArmorBonus: 1},
 		}
 
 	// ── Cape ──────────────────────────────────────────────────────────────
@@ -478,7 +506,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '(',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotCape, DefBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotCape, ArmorBonus: 1},
 		}
 
 	// ── Amulets ───────────────────────────────────────────────────────────
@@ -498,7 +526,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '"',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotBracelet, AtkBonus: 1},
+			EquipStats: &EquipStats{Slot: SlotBracelet, STRBonus: 1},
 		}
 
 	// ── Rings ─────────────────────────────────────────────────────────────
@@ -516,7 +544,7 @@ func NewItemByName(name string, r *rand.Rand) *Item {
 			Category:   CategoryEquipment,
 			Glyph:      '=',
 			Color:      constants.ColorLOS,
-			EquipStats: &EquipStats{Slot: SlotRing, AtkBonus: 2},
+			EquipStats: &EquipStats{Slot: SlotRing, STRBonus: 2},
 		}
 	}
 	return nil

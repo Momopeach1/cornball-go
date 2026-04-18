@@ -5,9 +5,12 @@ import (
 	"math/rand/v2"
 
 	"codeberg.org/anaseto/gruid"
+	"codeberg.org/anaseto/gruid/rl"
 	"github.com/Momopeach1/cornball-go/game/constants"
 	"github.com/Momopeach1/cornball-go/game/utils"
 )
+
+const monsterAwarenessTurns = 4
 
 // MonsterDef defines the template for a monster type.
 type MonsterDef struct {
@@ -15,8 +18,10 @@ type MonsterDef struct {
 	Glyph     rune
 	Color     gruid.Color
 	HP        int
-	Atk       int
-	Def       int
+	PhysAtk   int
+	MagicAtk  int
+	PhysArmor int
+	MagicRes  int
 	Xp        int
 	Ranged    *RangedStats
 	LootTable []string
@@ -29,8 +34,10 @@ var (
 		Glyph:     'g',
 		Color:     constants.ColorLOS,
 		HP:        10,
-		Atk:       3,
-		Def:       1,
+		PhysAtk:   3,
+		MagicAtk:  0,
+		PhysArmor: 1,
+		MagicRes:  0,
 		Xp:        2,
 		LootTable: []string{"Gold Coin", "Health Potion", "Dagger", "Arrow Bundle"},
 	}
@@ -39,8 +46,10 @@ var (
 		Glyph:     'O',
 		Color:     constants.ColorPlayer,
 		HP:        15,
-		Atk:       5,
-		Def:       2,
+		PhysAtk:   5,
+		MagicAtk:  0,
+		PhysArmor: 2,
+		MagicRes:  0,
 		Xp:        5,
 		LootTable: []string{"Gold Pile", "Health Potion", "Iron Sword", "Leather Armor", "Scroll of Teleport", "Potion of Strength", "Shortbow", "Arrow Bundle"},
 	}
@@ -49,19 +58,23 @@ var (
 		Glyph:     'T',
 		Color:     constants.ColorLOS,
 		HP:        25,
-		Atk:       7,
-		Def:       3,
+		PhysAtk:   7,
+		MagicAtk:  0,
+		PhysArmor: 4,
+		MagicRes:  1,
 		Xp:        10,
 		LootTable: []string{"Gold Pile", "Greater Health Potion", "Chain Mail", "Scroll of Protection", "Potion of Fortitude", "Ring of Vitality", "Longbow", "Wand of Sparks", "Arrow Bundle"},
 	}
 	GoblinArcherDef = MonsterDef{
-		Name:  "Goblin Archer",
-		Glyph: 'a',
-		Color: constants.ColorRanged,
-		HP:    8,
-		Atk:   3,
-		Def:   1,
-		Xp:    4,
+		Name:      "Goblin Archer",
+		Glyph:     'a',
+		Color:     constants.ColorRanged,
+		HP:        8,
+		PhysAtk:   2,
+		MagicAtk:  0,
+		PhysArmor: 1,
+		MagicRes:  0,
+		Xp:        4,
 		Ranged: &RangedStats{
 			MaxRange:       7,
 			ProjectileKind: ProjectileArrow,
@@ -71,13 +84,15 @@ var (
 		LootTable: []string{"Gold Coin", "Arrow Bundle", "Barbed Arrows", "Shortbow", "Health Potion"},
 	}
 	OrcShamanDef = MonsterDef{
-		Name:  "Orc Shaman",
-		Glyph: 'S',
-		Color: constants.ColorRanged,
-		HP:    14,
-		Atk:   4,
-		Def:   2,
-		Xp:    8,
+		Name:      "Orc Shaman",
+		Glyph:     'S',
+		Color:     constants.ColorRanged,
+		HP:        14,
+		PhysAtk:   3,
+		MagicAtk:  5,
+		PhysArmor: 1,
+		MagicRes:  3,
+		Xp:        8,
 		Ranged: &RangedStats{
 			MaxRange:       8,
 			ProjectileKind: ProjectileSpell,
@@ -89,18 +104,22 @@ var (
 )
 
 type Monster struct {
-	Pos         gruid.Point
-	LastSeenPos gruid.Point // New: Last position where this monster was visible
-	Seen        bool        // New: Whether the monster has been seen by the player
-	Type        string      // e.g., "goblin"
-	Glyph       rune
-	Color       gruid.Color
-	Xp          int      // Experience points awarded when defeated
-	LootTable   []string // Possible loot drops
-	HP          int      // Health
-	Atk         int      // Attack power
-	Def         int      // Defense
-	Ranged      *RangedStats
+	Pos                gruid.Point
+	RenderLastSeenPos  gruid.Point
+	RenderSeen         bool
+	LastKnownPlayerPos gruid.Point
+	AwarenessTurns     int
+	Type               string
+	Glyph              rune
+	Color              gruid.Color
+	Xp                 int
+	LootTable          []string
+	HP                 int
+	PhysAtk            int
+	MagicAtk           int
+	PhysArmor          int
+	MagicRes           int
+	Ranged             *RangedStats
 }
 
 // NewMonster creates a monster from a MonsterDef at a given position.
@@ -111,17 +130,20 @@ func NewMonster(pos gruid.Point, def MonsterDef) *Monster {
 		rs = &clone
 	}
 	return &Monster{
-		Pos:         pos,
-		LastSeenPos: pos,
-		Type:        def.Name,
-		Glyph:       def.Glyph,
-		Color:       def.Color,
-		HP:          def.HP,
-		Atk:         def.Atk,
-		Def:         def.Def,
-		Xp:          def.Xp,
-		LootTable:   def.LootTable,
-		Ranged:      rs,
+		Pos:                pos,
+		RenderLastSeenPos:  pos,
+		LastKnownPlayerPos: pos,
+		Type:               def.Name,
+		Glyph:              def.Glyph,
+		Color:              def.Color,
+		HP:                 def.HP,
+		PhysAtk:            def.PhysAtk,
+		MagicAtk:           def.MagicAtk,
+		PhysArmor:          def.PhysArmor,
+		MagicRes:           def.MagicRes,
+		Xp:                 def.Xp,
+		LootTable:          def.LootTable,
+		Ranged:             rs,
 	}
 }
 
@@ -187,16 +209,41 @@ func NewMonsterForFloor(pos gruid.Point, floor int, rand *rand.Rand) *Monster {
 
 // Update handles the monster's AI and movement.
 func (m *Monster) Update(game *Game) {
-	if m.tryRangedAttack(game) {
+	if m.canSeePlayer(game) {
+		m.LastKnownPlayerPos = game.Player.Pos
+		m.AwarenessTurns = monsterAwarenessTurns
+		if m.tryRangedAttack(game) {
+			return
+		}
+		m.moveToward(game.Player.Pos, game)
 		return
 	}
 
-	// Simple AI: If close to player, move toward them; else, random move
-	if utils.Distance(m.Pos, game.Player.Pos) <= 5 { // Hunt range (adjust as needed)
-		m.moveTowardPlayer(game)
-	} else {
-		m.randomMove(game)
+	if m.AwarenessTurns > 0 {
+		m.AwarenessTurns--
+		if m.Pos != m.LastKnownPlayerPos {
+			m.moveToward(m.LastKnownPlayerPos, game)
+			return
+		}
 	}
+
+	m.randomMove(game)
+}
+
+func (m *Monster) canSeePlayer(game *Game) bool {
+	dist := utils.Distance(m.Pos, game.Player.Pos)
+	if dist > constants.MaxLOS {
+		return false
+	}
+
+	rg := gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1)
+	fov := rl.NewFOV(rg.Add(m.Pos).Intersect(game.Mapgd.Range()))
+	for _, pos := range fov.SSCVisionMap(m.Pos, constants.MaxLOS, game.transparent, false) {
+		if pos == game.Player.Pos {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Monster) canRangedAttack(game *Game) (int, bool) {
@@ -218,12 +265,25 @@ func (m *Monster) tryRangedAttack(game *Game) bool {
 	if !ok {
 		return false
 	}
-	hitChance := rangedHitChance(m.Atk, m.Ranged.BaseRangedAtk, game.Player.Def, dist)
-	if game.rollPercent() >= hitChance {
-		game.AddMessage("The %s's ranged attack misses you. (%d%% hit)", m.Type, hitChance)
-		return true
+
+	var hitChance, dmg int
+	if m.Ranged.ProjectileKind == ProjectileSpell {
+		// Magic ranged attack — uses MagicAtk vs player.MagicRes
+		hitChance = rangedHitChance(m.MagicAtk, m.Ranged.BaseRangedAtk, game.Player.MagicRes(), dist)
+		if game.rollPercent() >= hitChance {
+			game.AddMessage("The %s's spell misses you. (%d%% hit)", m.Type, hitChance)
+			return true
+		}
+		dmg = rangedDamageMagic(m.Ranged.BaseRangedAtk, m.MagicAtk, game.Player.MagicRes())
+	} else {
+		// Physical ranged attack — uses PhysAtk vs player.PhysArmor
+		hitChance = rangedHitChance(m.PhysAtk, m.Ranged.BaseRangedAtk, game.Player.PhysArmor(), dist)
+		if game.rollPercent() >= hitChance {
+			game.AddMessage("The %s's ranged attack misses you. (%d%% hit)", m.Type, hitChance)
+			return true
+		}
+		dmg = rangedDamagePhys(m.Ranged.BaseRangedAtk, m.PhysAtk, 0, game.Player.PhysArmor())
 	}
-	dmg := rangedDamage(m.Ranged.BaseRangedAtk, m.Atk, 0, game.Player.Def)
 	game.Player.HP -= dmg
 	game.AddMessage("The %s hits you at range for %d damage!", m.Type, dmg)
 	if game.Player.HP <= 0 {
@@ -234,23 +294,25 @@ func (m *Monster) tryRangedAttack(game *Game) bool {
 	return true
 }
 
-// moveTowardPlayer moves the monster one step toward the player using pathfinding.
-func (m *Monster) moveTowardPlayer(game *Game) {
+// moveToward moves the monster one step toward a target using pathfinding.
+func (m *Monster) moveToward(target gruid.Point, game *Game) {
 	// Custom passable for monsters: allows moving into player's position for pathfinding
 	monsterPassable := func(p gruid.Point) bool {
 		unit := utils.Cell(game.Mapgd.At(p))
 		if unit == constants.Wall {
 			return false
 		}
+		if p == target {
+			return true
+		}
 		_, occupied := game.MonsterPositions[p]
 		if occupied {
 			return false
 		}
-		// Allow player's position for monster pathfinding (but not for actual movement checks)
-		return true // Player pos is passable here
+		return true
 	}
 
-	path := game.Pr.JPSPath(nil, m.Pos, game.Player.Pos, monsterPassable, false)
+	path := game.Pr.JPSPath(nil, m.Pos, target, monsterPassable, false)
 	if len(path) > 1 {
 		newPos := path[1] // Next step in path
 		if newPos == game.Player.Pos {
@@ -261,9 +323,9 @@ func (m *Monster) moveTowardPlayer(game *Game) {
 	}
 }
 
-// Attack deals damage from this monster to the player.
+// Attack deals physical melee damage from this monster to the player.
 func (m *Monster) Attack(player *Player, game *Game) {
-	damage := max(0, m.Atk-player.Def)
+	damage := max(0, m.PhysAtk-player.PhysArmor())
 	player.HP -= damage
 	game.AddMessage("The %s attacks you for %d damage!", m.Type, damage)
 	if player.HP <= 0 {

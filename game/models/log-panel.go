@@ -21,7 +21,7 @@ func NewLogPanel() *LogPanel {
 	}
 }
 
-func (lp *LogPanel) AddMessage(m *Game, format string, args ...any) {
+func (lp *LogPanel) AddMessage(sz gruid.Point, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if msg == "" {
 		return
@@ -33,18 +33,17 @@ func (lp *LogPanel) AddMessage(m *Game, format string, args ...any) {
 	if len(lp.Messages) > maxLog {
 		lp.Messages = lp.Messages[len(lp.Messages)-maxLog:]
 	}
-	lp.clampLogScroll(m)
+	lp.clampLogScroll(sz)
 }
 
-func (lp *LogPanel) drawMessageLog(m *Game) {
-	sz := m.Grid.Size()
+func (lp *LogPanel) drawMessageLog(gd gruid.Grid) {
+	sz := gd.Size()
 	if sz.Y == 0 {
 		return
 	}
 
-	// Top collapsed log bar (always visible).
 	for x := 0; x < sz.X; x++ {
-		m.Grid.Set(gruid.Point{X: x, Y: 0}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
+		gd.Set(gruid.Point{X: x, Y: 0}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
 	}
 	prefix := "[ > ] "
 	latest := ""
@@ -52,13 +51,13 @@ func (lp *LogPanel) drawMessageLog(m *Game) {
 		latest = lp.Messages[len(lp.Messages)-1]
 	}
 	barText := prefix + latest
-	lp.drawTextLine(m, 0, barText, sz.X)
+	lp.drawTextLine(gd, 0, barText, sz.X)
 
 	if !lp.Expanded {
 		return
 	}
 
-	panelRows := lp.logPanelRows(m)
+	panelRows := lp.logPanelRows(sz)
 	if panelRows <= 0 {
 		return
 	}
@@ -73,58 +72,58 @@ func (lp *LogPanel) drawMessageLog(m *Game) {
 
 	for y := panelTop; y < panelBottom; y++ {
 		for x := 0; x < sz.X; x++ {
-			m.Grid.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
+			gd.Set(gruid.Point{X: x, Y: y}, gruid.Cell{Rune: ' ', Style: gruid.Style{}.WithBg(constants.ColorDark)})
 		}
 	}
 
 	if panelBottom-panelTop >= 2 && panelRight-panelLeft >= 2 {
 		for x := panelLeft + 1; x < panelRight; x++ {
 			topPt := gruid.Point{X: x, Y: panelTop}
-			topCell := m.Grid.At(topPt)
+			topCell := gd.At(topPt)
 			topCell.Rune = '-'
-			m.Grid.Set(topPt, topCell)
+			gd.Set(topPt, topCell)
 
 			bottomPt := gruid.Point{X: x, Y: panelBottom - 1}
-			bottomCell := m.Grid.At(bottomPt)
+			bottomCell := gd.At(bottomPt)
 			bottomCell.Rune = '-'
-			m.Grid.Set(bottomPt, bottomCell)
+			gd.Set(bottomPt, bottomCell)
 		}
 		for y := panelTop + 1; y < panelBottom-1; y++ {
 			leftPt := gruid.Point{X: panelLeft, Y: y}
-			leftCell := m.Grid.At(leftPt)
+			leftCell := gd.At(leftPt)
 			leftCell.Rune = '|'
-			m.Grid.Set(leftPt, leftCell)
+			gd.Set(leftPt, leftCell)
 
 			rightPt := gruid.Point{X: panelRight, Y: y}
-			rightCell := m.Grid.At(rightPt)
+			rightCell := gd.At(rightPt)
 			rightCell.Rune = '|'
-			m.Grid.Set(rightPt, rightCell)
+			gd.Set(rightPt, rightCell)
 		}
 		topLeftPt := gruid.Point{X: panelLeft, Y: panelTop}
-		topLeftCell := m.Grid.At(topLeftPt)
+		topLeftCell := gd.At(topLeftPt)
 		topLeftCell.Rune = '+'
-		m.Grid.Set(topLeftPt, topLeftCell)
+		gd.Set(topLeftPt, topLeftCell)
 
 		topRightPt := gruid.Point{X: panelRight, Y: panelTop}
-		topRightCell := m.Grid.At(topRightPt)
+		topRightCell := gd.At(topRightPt)
 		topRightCell.Rune = '+'
-		m.Grid.Set(topRightPt, topRightCell)
+		gd.Set(topRightPt, topRightCell)
 
 		bottomLeftPt := gruid.Point{X: panelLeft, Y: panelBottom - 1}
-		bottomLeftCell := m.Grid.At(bottomLeftPt)
+		bottomLeftCell := gd.At(bottomLeftPt)
 		bottomLeftCell.Rune = '+'
-		m.Grid.Set(bottomLeftPt, bottomLeftCell)
+		gd.Set(bottomLeftPt, bottomLeftCell)
 
 		bottomRightPt := gruid.Point{X: panelRight, Y: panelBottom - 1}
-		bottomRightCell := m.Grid.At(bottomRightPt)
+		bottomRightCell := gd.At(bottomRightPt)
 		bottomRightCell.Rune = '+'
-		m.Grid.Set(bottomRightPt, bottomRightCell)
+		gd.Set(bottomRightPt, bottomRightCell)
 	}
 
 	header := "Logs"
-	lp.drawTextAt(m, panelLeft+2, panelTop, header, panelRight-panelLeft-3)
+	lp.drawTextAt(gd, panelLeft+2, panelTop, header, panelRight-panelLeft-3)
 
-	contentRows := lp.logContentRows(m)
+	contentRows := lp.logContentRows(sz)
 	if contentRows <= 0 {
 		return
 	}
@@ -153,26 +152,26 @@ func (lp *LogPanel) drawMessageLog(m *Game) {
 	contentWidth := panelRight - panelLeft - 1
 	for i := start; i < end && row < contentRows; i++ {
 		message := prefix + lp.Messages[i]
-		lp.drawTextAt(m, contentLeft, contentTop+row, message, contentWidth)
+		lp.drawTextAt(gd, contentLeft, contentTop+row, message, contentWidth)
 		row++
 	}
 }
 
-func (lp *LogPanel) drawTextLine(m *Game, y int, text string, maxWidth int) {
+func (lp *LogPanel) drawTextLine(gd gruid.Grid, y int, text string, maxWidth int) {
 	x := 0
 	for _, r := range text {
 		if x >= maxWidth {
 			break
 		}
 		p := gruid.Point{X: x, Y: y}
-		cell := m.Grid.At(p)
+		cell := gd.At(p)
 		cell.Rune = r
-		m.Grid.Set(p, cell)
+		gd.Set(p, cell)
 		x++
 	}
 }
 
-func (lp *LogPanel) drawTextAt(m *Game, x, y int, text string, maxWidth int) {
+func (lp *LogPanel) drawTextAt(gd gruid.Grid, x, y int, text string, maxWidth int) {
 	if maxWidth <= 0 {
 		return
 	}
@@ -182,15 +181,15 @@ func (lp *LogPanel) drawTextAt(m *Game, x, y int, text string, maxWidth int) {
 			break
 		}
 		p := gruid.Point{X: x + dx, Y: y}
-		cell := m.Grid.At(p)
+		cell := gd.At(p)
 		cell.Rune = r
-		m.Grid.Set(p, cell)
+		gd.Set(p, cell)
 		dx++
 	}
 }
 
-func (lp *LogPanel) logPanelRows(m *Game) int {
-	maxRows := m.Grid.Size().Y - 1
+func (lp *LogPanel) logPanelRows(sz gruid.Point) int {
+	maxRows := sz.Y - 1
 	if maxRows <= 0 {
 		return 0
 	}
@@ -204,14 +203,15 @@ func (lp *LogPanel) logPanelRows(m *Game) int {
 	return rows
 }
 
-func (lp *LogPanel) logContentRows(m *Game) int {
-	rows := lp.logPanelRows(m) - 2 // minus border top and bottom
+func (lp *LogPanel) logContentRows(sz gruid.Point) int {
+	rows := lp.logPanelRows(sz) - 2
 	if rows < 0 {
 		return 0
 	}
 	return rows
 }
 
+// handleLogKey keeps *Game because it needs to call m.stopAuto() and clear m.Path.
 func (lp *LogPanel) handleLogKey(m *Game, msg gruid.MsgKeyDown) bool {
 	switch msg.Key {
 	case gruid.KeyTab:
@@ -226,21 +226,22 @@ func (lp *LogPanel) handleLogKey(m *Game, msg gruid.MsgKeyDown) bool {
 		return false
 	}
 
+	sz := m.Grid.Size()
 	switch msg.Key {
 	case "k", "K", gruid.KeyArrowUp:
-		lp.scrollLogUp(m, 1)
+		lp.scrollLogUp(sz, 1)
 		return true
 	case "j", "J", gruid.KeyArrowDown:
-		lp.scrollLogDown(m, 1)
+		lp.scrollLogDown(sz, 1)
 		return true
 	case gruid.KeyPageUp:
-		lp.scrollLogUp(m, lp.logPanelRows(m)-1)
+		lp.scrollLogUp(sz, lp.logPanelRows(sz)-1)
 		return true
 	case gruid.KeyPageDown:
-		lp.scrollLogDown(m, lp.logPanelRows(m)-1)
+		lp.scrollLogDown(sz, lp.logPanelRows(sz)-1)
 		return true
 	case gruid.KeyHome:
-		lp.Scroll = lp.maxLogScroll(m)
+		lp.Scroll = lp.maxLogScroll(sz)
 		return true
 	case gruid.KeyEnd:
 		lp.Scroll = 0
@@ -253,24 +254,24 @@ func (lp *LogPanel) handleLogKey(m *Game, msg gruid.MsgKeyDown) bool {
 	return false
 }
 
-func (lp *LogPanel) scrollLogUp(m *Game, step int) {
+func (lp *LogPanel) scrollLogUp(sz gruid.Point, step int) {
 	if step < 1 {
 		step = 1
 	}
 	lp.Scroll += step
-	lp.clampLogScroll(m)
+	lp.clampLogScroll(sz)
 }
 
-func (lp *LogPanel) scrollLogDown(m *Game, step int) {
+func (lp *LogPanel) scrollLogDown(sz gruid.Point, step int) {
 	if step < 1 {
 		step = 1
 	}
 	lp.Scroll -= step
-	lp.clampLogScroll(m)
+	lp.clampLogScroll(sz)
 }
 
-func (lp *LogPanel) clampLogScroll(m *Game) {
-	maxScroll := lp.maxLogScroll(m)
+func (lp *LogPanel) clampLogScroll(sz gruid.Point) {
+	maxScroll := lp.maxLogScroll(sz)
 	if lp.Scroll < 0 {
 		lp.Scroll = 0
 	}
@@ -279,23 +280,22 @@ func (lp *LogPanel) clampLogScroll(m *Game) {
 	}
 }
 
-func (lp *LogPanel) maxLogScroll(m *Game) int {
-	contentRows := lp.logContentRows(m)
+func (lp *LogPanel) maxLogScroll(sz gruid.Point) int {
+	contentRows := lp.logContentRows(sz)
 	if contentRows < 1 {
 		contentRows = 1
 	}
 	return max(0, len(lp.Messages)-contentRows)
 }
 
-func (lp *LogPanel) inTopLogBar(m *Game, p gruid.Point) bool {
-	sz := m.Grid.Size()
+func (lp *LogPanel) inTopLogBar(sz gruid.Point, p gruid.Point) bool {
 	return p.Y == 0 && p.X >= 0 && p.X < sz.X
 }
 
-func (lp *LogPanel) inLogPanel(m *Game, p gruid.Point) bool {
+func (lp *LogPanel) inLogPanel(sz gruid.Point, p gruid.Point) bool {
 	if !lp.Expanded {
 		return false
 	}
-	rows := lp.logPanelRows(m)
+	rows := lp.logPanelRows(sz)
 	return p.Y >= 1 && p.Y < 1+rows
 }
