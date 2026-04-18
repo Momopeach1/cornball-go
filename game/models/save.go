@@ -208,7 +208,7 @@ func LoadRun(m *Game) error {
 	m.FloorItems = cur.FloorItems
 
 	// Rebuild non-serializable runtime state.
-	m.Rand = rand.New(rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+	m.Rand = rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	m.Pr = paths.NewPathRange(m.Mapgd.Range())
 
 	fov := rl.NewFOV(gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1))

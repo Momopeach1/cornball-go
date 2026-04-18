@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 
 	"codeberg.org/anaseto/gruid"
-	"codeberg.org/anaseto/gruid/rl"
 	"github.com/Momopeach1/cornball-go/game/constants"
 	"github.com/Momopeach1/cornball-go/game/utils"
 )
@@ -231,19 +230,10 @@ func (m *Monster) Update(game *Game) {
 }
 
 func (m *Monster) canSeePlayer(game *Game) bool {
-	dist := utils.Distance(m.Pos, game.Player.Pos)
-	if dist > constants.MaxLOS {
+	if utils.Distance(m.Pos, game.Player.Pos) > constants.MaxLOS {
 		return false
 	}
-
-	rg := gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1)
-	fov := rl.NewFOV(rg.Add(m.Pos).Intersect(game.Mapgd.Range()))
-	for _, pos := range fov.SSCVisionMap(m.Pos, constants.MaxLOS, game.transparent, false) {
-		if pos == game.Player.Pos {
-			return true
-		}
-	}
-	return false
+	return game.lineClear(m.Pos, game.Player.Pos)
 }
 
 func (m *Monster) canRangedAttack(game *Game) (int, bool) {

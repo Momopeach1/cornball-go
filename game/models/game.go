@@ -135,14 +135,15 @@ type Game struct {
 }
 
 // NewGame creates and initializes a new Game instance.
-func NewGame(gd gruid.Grid) *Game {
+func NewGame(gd gruid.Grid, debug bool) *Game {
 	g := &Game{
 		Grid:       gd,
 		LogPanel:   NewLogPanel(),
 		FloorCache: make(map[int]*FloorState),
 		StairLinks: make(map[StairEndpoint]StairEndpoint),
+		DebugMode:  debug,
 	}
-	g.InitializeMap() // Call the initialization method here
+	g.InitializeMap()
 	g.Mode = GameModeTitle
 	g.TitleCursor = 0
 	g.DirtyRun = false
@@ -323,7 +324,11 @@ func (m *Game) saveRun() bool {
 func (m *Game) performQuitAction() gruid.Effect {
 	switch m.Pause.QuitAction {
 	case QuitActionSaveAndQuit:
-		m.saveRun()
+		if !m.saveRun() {
+			m.Pause.QuitConfirm = false
+			m.Pause.Open = true
+			return nil
+		}
 		return gruid.End()
 	case QuitActionQuitToTitle:
 		m.enterTitleScreen()

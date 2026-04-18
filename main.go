@@ -19,10 +19,7 @@ func main() {
 	flag.Parse()
 
 	gd := gruid.NewGrid(constants.ScreenWidth, constants.ScreenHeight)
-	m := models.NewGame(gd)
-	if *debug {
-		m.DebugMode = true
-	}
+	m := models.NewGame(gd, *debug)
 
 	cfg := gruid.AppConfig{
 		Driver: driver,
