@@ -109,19 +109,6 @@ UI: navigable list showing current level, cost, and current shard balance.
 In `restart()` or `ApplyCharacterProfile`, read `Meta.Upgrades` and apply bonuses.
 This is the only place upgrades touch live gameplay — everything else is meta-layer only.
 
----
-
-## World "aliveness" backlog (separate from meta-progress)
-
-Lower priority but noted for future reference:
-
-- **Merchant NPC** on every 3rd floor — economy, buy-or-save decisions
-- **Milestone bosses** on floors 5, 10, 15 — named monsters, guaranteed drops, run rhythm
-- **Floor themes** — change monster roster + tile color per depth band (cave → ruins → ???)
-- **Interactive tiles** — shrines/altars for random boon or curse
-- **Flavor text** — item descriptions, boss death messages, floor entry lines
-
----
 
 ## Build order
 

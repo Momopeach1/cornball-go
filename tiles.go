@@ -56,6 +56,18 @@ func (t *TileDrawer) GetImage(c gruid.Cell) image.Image {
 		fg = image.NewUniform(color.RGBA{0x46, 0x95, 0xf7, 255})
 	case constants.ColorLOS:
 		fg = image.NewUniform(color.RGBA{0xdb, 0xb3, 0x2d, 255})
+	case constants.ColorNPC:
+		fg = image.NewUniform(color.RGBA{0x75, 0xb9, 0x38, 255})
+	case constants.ColorChampion:
+		fg = image.NewUniform(color.RGBA{0xed, 0x48, 0x48, 255})
+	case constants.ColorGrass:
+		fg = image.NewUniform(color.RGBA{0x4e, 0x9a, 0x06, 255})
+	case constants.ColorTree:
+		fg = image.NewUniform(color.RGBA{0x2e, 0x6a, 0x04, 255})
+	case constants.ColorDungeonEnt:
+		fg = image.NewUniform(color.RGBA{0x8a, 0x5c, 0x2e, 255})
+	case constants.ColorStone:
+		fg = image.NewUniform(color.RGBA{0x7a, 0x7a, 0x6e, 255})
 	}
 	switch c.Style.Bg {
 	case constants.ColorDark:

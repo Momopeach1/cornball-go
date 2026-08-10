@@ -119,6 +119,7 @@ type Monster struct {
 	PhysArmor          int
 	MagicRes           int
 	Ranged             *RangedStats
+	Champion           bool // elite variant with boosted stats and shard drop
 }
 
 // NewMonster creates a monster from a MonsterDef at a given position.
@@ -171,39 +172,103 @@ func NewTroll(pos gruid.Point) *Monster {
 	return NewMonster(pos, TrollDef)
 }
 
+// applyFloorScaling increases monster stats by 10% per floor beyond floor 1.
+func applyFloorScaling(mon *Monster, floor int) {
+	if floor <= 1 {
+		return
+	}
+	pct := (floor - 1) * 10
+	mon.HP += mon.HP * pct / 100
+	if mon.PhysAtk > 0 {
+		mon.PhysAtk += mon.PhysAtk * pct / 100
+	}
+	if mon.MagicAtk > 0 {
+		mon.MagicAtk += mon.MagicAtk * pct / 100
+	}
+	if mon.Ranged != nil && mon.Ranged.BaseRangedAtk > 0 {
+		mon.Ranged.BaseRangedAtk += mon.Ranged.BaseRangedAtk * pct / 100
+	}
+	mon.Xp += mon.Xp * pct / 100
+}
+
+// makeChampion turns a monster into an elite champion: 2× HP, 1.5× attack, 3× XP, red colour.
+func makeChampion(mon *Monster) {
+	mon.Champion = true
+	mon.HP *= 2
+	if mon.PhysAtk > 0 {
+		mon.PhysAtk = mon.PhysAtk * 3 / 2
+	}
+	if mon.MagicAtk > 0 {
+		mon.MagicAtk = mon.MagicAtk * 3 / 2
+	}
+	if mon.Ranged != nil && mon.Ranged.BaseRangedAtk > 0 {
+		mon.Ranged.BaseRangedAtk = mon.Ranged.BaseRangedAtk * 3 / 2
+	}
+	mon.Xp *= 3
+	mon.Color = constants.ColorChampion
+	mon.Type = "Champion " + mon.Type
+}
+
+// awardChampionShards adds echo shards to the run total when a champion is killed.
+func (g *Game) awardChampionShards(mon *Monster) {
+	if !mon.Champion {
+		return
+	}
+	shards := 1 + g.Rand.IntN(3) // 1-3 base shards
+	if g.Meta != nil {
+		shards += g.Meta.Upgrades[UpgradeEchoFindRate]
+	}
+	g.EchosThisRun += shards
+	g.AddMessage("The %s dropped %d Echo Shard(s)! (Run total: %d)", mon.Type, shards, g.EchosThisRun)
+}
+
 // NewMonsterForFloor creates a random monster appropriate for the given floor depth.
-// Deeper floors spawn harder monsters.
+// Deeper floors spawn harder monsters with difficulty scaling and a chance of champions.
 func NewMonsterForFloor(pos gruid.Point, floor int, rand *rand.Rand) *Monster {
+	var mon *Monster
 	switch {
 	case floor <= 2:
-		// Floors 1-2: Goblins with occasional Goblin Archers
 		if rand.Float64() < 0.2 {
-			return NewGoblinArcher(pos)
+			mon = NewGoblinArcher(pos)
+		} else {
+			mon = NewGoblin(pos)
 		}
-		return NewGoblin(pos)
 	case floor <= 4:
-		// Floors 3-4: Goblins, Goblin Archers, and Orcs
 		roll := rand.Float64()
 		if roll < 0.45 {
-			return NewOrc(pos)
+			mon = NewOrc(pos)
 		} else if roll < 0.65 {
-			return NewGoblinArcher(pos)
+			mon = NewGoblinArcher(pos)
+		} else {
+			mon = NewGoblin(pos)
 		}
-		return NewGoblin(pos)
 	default:
-		// Floors 5+: include dedicated ranged casters/archers alongside melee types
 		roll := rand.Float64()
 		if roll < 0.25 {
-			return NewTroll(pos)
+			mon = NewTroll(pos)
 		} else if roll < 0.5 {
-			return NewOrc(pos)
+			mon = NewOrc(pos)
 		} else if roll < 0.7 {
-			return NewGoblinArcher(pos)
+			mon = NewGoblinArcher(pos)
 		} else if roll < 0.85 {
-			return NewOrcShaman(pos)
+			mon = NewOrcShaman(pos)
+		} else {
+			mon = NewGoblin(pos)
 		}
-		return NewGoblin(pos)
 	}
+
+	applyFloorScaling(mon, floor)
+
+	// Champion chance scales from 5% at floor 1 up to 30% at deeper floors.
+	championChance := 0.05 + float64(floor-1)*0.015
+	if championChance > 0.30 {
+		championChance = 0.30
+	}
+	if rand.Float64() < championChance {
+		makeChampion(mon)
+	}
+
+	return mon
 }
 
 // Update handles the monster's AI and movement.
@@ -348,6 +413,7 @@ func (m *Monster) randomMove(game *Game) {
 // UpdateMonsters handles monster actions by delegating to each monster.
 func (m *Game) UpdateMonsters() {
 	if m.Player.Dead {
+		m.handleRunEnd()
 		return
 	}
 	for _, mon := range m.Monsters {
@@ -355,9 +421,9 @@ func (m *Game) UpdateMonsters() {
 			break
 		}
 		mon.Update(m)
-		if m.Player.Dead {
-			break
-		}
+	}
+	if m.Player.Dead {
+		m.handleRunEnd()
 	}
 }
 

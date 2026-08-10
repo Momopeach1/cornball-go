@@ -33,6 +33,8 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 		m.Monsters = state.Monsters
 		m.MonsterPositions = state.MonsterPositions
 		m.FloorItems = state.FloorItems
+		m.NPCs = state.NPCs
+		m.NPCPositions = state.NPCPositions
 		m.Pr = paths.NewPathRange(m.Mapgd.Range())
 
 		fov := rl.NewFOV(gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1))
@@ -74,6 +76,8 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 	m.MonsterPositions = make(map[gruid.Point]*Monster)
 	m.Monsters = nil
 	m.FloorItems = make(map[gruid.Point]*Item)
+	m.NPCs = nil
+	m.NPCPositions = make(map[gruid.Point]*NPC)
 	if m.Rand.Float64() > 0.5 {
 		mgen.RandomWalkCave(wlk, constants.Ground, 0.5, 1)
 	} else {
@@ -137,10 +141,61 @@ func (m *Game) initializeFloor(preservePlayer bool) {
 		m.MonsterPositions[mp] = m.Monsters[len(m.Monsters)-1]
 	}
 
+	if m.Meta != nil {
+		m.spawnMentors()
+	}
+	if m.Floor%3 == 0 {
+		m.spawnMerchant()
+	}
 	m.cacheCurrentFloor()
 	m.updateCamera()
 	m.EntryStair = constants.Ground
 	m.UseEntryPos = false
+}
+
+func (m *Game) spawnMentors() {
+	type mentorRule struct {
+		npcType  NPCType
+		class    CharacterClass
+		minFloor int
+		maxFloor int
+	}
+	rules := []mentorRule{
+		{NPCMentorPaladin, ClassPaladin, 4, 6},
+		{NPCMentorShaman, ClassShaman, 7, 9},
+	}
+	for _, r := range rules {
+		if m.Floor < r.minFloor || m.Floor > r.maxFloor {
+			continue
+		}
+		if m.Meta.HasClass(r.class) {
+			continue
+		}
+		pos := utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
+		for pos == m.Player.Pos {
+			pos = utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
+		}
+		npc := newMentor(pos, r.npcType)
+		m.NPCs = append(m.NPCs, npc)
+		m.NPCPositions[pos] = npc
+	}
+}
+
+func (m *Game) spawnMerchant() {
+	pos := utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
+	for pos == m.Player.Pos {
+		pos = utils.FindRandomWalkablePosition(m.Mapgd, m.Rand)
+	}
+	stock := generateMerchantStock(m.Floor, m.Rand)
+	npc := &NPC{
+		Pos:   pos,
+		Type:  NPCMerchant,
+		Glyph: '$',
+		Name:  "Merchant",
+		Stock: stock,
+	}
+	m.NPCs = append(m.NPCs, npc)
+	m.NPCPositions[pos] = npc
 }
 
 func (m *Game) stairAt(p gruid.Point) rl.Cell {
@@ -236,6 +291,8 @@ func (m *Game) cacheCurrentFloor() {
 		Monsters:         m.Monsters,
 		MonsterPositions: m.MonsterPositions,
 		FloorItems:       m.FloorItems,
+		NPCs:             m.NPCs,
+		NPCPositions:     m.NPCPositions,
 	}
 }
 

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"math/rand/v2"
 
 	"codeberg.org/anaseto/gruid"
@@ -15,6 +16,8 @@ type FloorState struct {
 	Monsters         []*Monster
 	MonsterPositions map[gruid.Point]*Monster
 	FloorItems       map[gruid.Point]*Item
+	NPCs             []*NPC
+	NPCPositions     map[gruid.Point]*NPC
 }
 
 type StairEndpoint struct {
@@ -28,6 +31,7 @@ const (
 	GameModeTitle GameMode = iota
 	GameModeCharacterCreation
 	GameModePlaying
+	GameModeOverworld
 )
 
 type QuitAction int
@@ -59,14 +63,6 @@ type CreationStep struct {
 	Options     []string
 }
 
-var defaultCreationSteps = []CreationStep{
-	{
-		ID:          "class",
-		Title:       "Choose Your Class",
-		Description: "Select a class. More creation steps will be added later.",
-		Options:     []string{"Fighter", "Paladin", "Rogue", "Archer", "Shaman", "Wizard"},
-	},
-}
 
 type CharCreation struct {
 	Steps   []CreationStep
@@ -96,6 +92,27 @@ type PauseUI struct {
 	QuitConfirm bool
 	QuitAction  QuitAction
 	FromPause   bool
+}
+
+type LegacyUI struct {
+	Open     bool
+	Cursor   int
+	Feedback string
+}
+
+type ShopUI struct {
+	Open     bool
+	Cursor   int
+	Merchant *NPC
+}
+
+type StashUI struct {
+	Open        bool
+	FocusStash  bool // true = navigating stash panel, false = navigating bag panel
+	StashCursor int
+	BagCursor   int
+	StashScroll int
+	BagScroll   int
 }
 
 // Game represents our main application state.
@@ -132,16 +149,36 @@ type Game struct {
 	DirtyRun         bool                            // whether there are unsaved changes in current run
 	CharScreen       bool                            // whether the character info screen is open
 	DebugMode        bool                            // enables debug-only conveniences at runtime
+	NPCs             []*NPC                          // NPCs on the current floor
+	NPCPositions     map[gruid.Point]*NPC            // for O(1) NPC position checks
+	Meta             *MetaProgress                   // persistent meta-progress across runs
+	EchosThisRun     int                             // echo shards earned in the current run
+	RunEnded         bool                            // true once handleRunEnd has fired for this run
+	Legacy               LegacyUI                        // legacy upgrade shop state
+	Shop                 ShopUI                          // in-game merchant shop state
+	Stash                StashUI                         // overworld shared stash UI state
+	OverworldMapgd        rl.Grid                   // static overworld map (built once, reused)
+	OverworldNPCs         []*NPC                    // persistent overworld NPCs (party, sage)
+	OverworldNPCPositions map[gruid.Point]*NPC      // O(1) lookup for overworld NPCs
+	PromptEnterDungeon    bool                      // "enter the dungeon?" confirmation prompt
+	ClassSwitchPrompt     bool                      // "switch to this class?" confirmation prompt
+	ClassSwitchTarget     CharacterClass            // class the player is being asked to switch to
 }
 
 // NewGame creates and initializes a new Game instance.
 func NewGame(gd gruid.Grid, debug bool) *Game {
+	meta, err := LoadMeta()
+	if err != nil {
+		meta = defaultMeta()
+	}
 	g := &Game{
-		Grid:       gd,
-		LogPanel:   NewLogPanel(),
-		FloorCache: make(map[int]*FloorState),
-		StairLinks: make(map[StairEndpoint]StairEndpoint),
-		DebugMode:  debug,
+		Grid:                  gd,
+		LogPanel:              NewLogPanel(),
+		FloorCache:            make(map[int]*FloorState),
+		StairLinks:            make(map[StairEndpoint]StairEndpoint),
+		DebugMode:             debug,
+		Meta:                  meta,
+		OverworldNPCPositions: make(map[gruid.Point]*NPC),
 	}
 	g.InitializeMap()
 	g.Mode = GameModeTitle
@@ -162,7 +199,7 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 		if m.Mode != GameModePlaying {
 			return nil
 		}
-		if m.Player.Dead || m.PromptTransition || m.Inv.Open || m.Target.Active || m.Target.SpellMenuOpen || m.CharScreen || m.Pause.Open || m.Pause.QuitConfirm {
+		if m.Player.Dead || m.PromptTransition || m.Inv.Open || m.Target.Active || m.Target.SpellMenuOpen || m.CharScreen || m.Pause.Open || m.Pause.QuitConfirm || m.Shop.Open {
 			return nil
 		}
 		return m.updateMsgMouse(msg)
@@ -170,7 +207,7 @@ func (m *Game) Update(msg gruid.Msg) gruid.Effect {
 		if m.Mode != GameModePlaying {
 			return nil
 		}
-		if m.Player.Dead || m.PromptTransition || m.Inv.Open || m.Target.Active || m.Target.SpellMenuOpen || m.CharScreen || m.Pause.Open || m.Pause.QuitConfirm {
+		if m.Player.Dead || m.PromptTransition || m.Inv.Open || m.Target.Active || m.Target.SpellMenuOpen || m.CharScreen || m.Pause.Open || m.Pause.QuitConfirm || m.Shop.Open {
 			return nil
 		}
 		return m.updateMsgAutomove(msg)
@@ -204,9 +241,44 @@ func (m *Game) Draw() gruid.Grid {
 		return m.Grid
 	}
 
+	if m.Mode == GameModeOverworld {
+		drawOverworld(m.Grid, m.Mapgd, m.NPCs, m.Player.Pos, m.Cam)
+		drawHUD(m.Grid, m.Player, 0)
+		m.LogPanel.drawMessageLog(m.Grid)
+		if m.PromptEnterDungeon {
+			drawDungeonEntrancePrompt(m.Grid)
+		}
+		if m.ClassSwitchPrompt {
+			drawClassSwitchPrompt(m.Grid, m.ClassSwitchTarget)
+		}
+		if m.Legacy.Open {
+			drawLegacyMenu(m.Grid, m.Meta, &m.Legacy)
+		}
+		if m.Stash.Open {
+			drawStashUI(m.Grid, m.Meta.Stash, m.Player, &m.Stash)
+		}
+		if m.Inv.Open {
+			drawInventory(m.Grid, m.Player, &m.Inv)
+		}
+		if m.CharScreen {
+			drawCharScreen(m.Grid, m.Player)
+		}
+		if m.Target.SpellMenuOpen {
+			drawSpellMenu(m.Grid, m.Player, m.Target)
+		}
+		if m.Pause.Open {
+			drawPauseMenu(m.Grid, m.Pause)
+		}
+		if m.Pause.QuitConfirm {
+			drawQuitConfirm(m.Grid, m.Pause, m.DirtyRun)
+		}
+		return m.Grid
+	}
+
 	drawMapLayer(m.Grid, m.Mapgd, m.Cam, m.Fov, m.Player.Pos)
 	drawItemLayer(m.Grid, m.FloorItems, m.Fov, m.Player.Pos, m.Cam)
 	drawMonsterLayer(m.Grid, m.Mapgd, m.Monsters, m.Fov, m.Player.Pos, m.Cam)
+	drawNPCLayer(m.Grid, m.NPCs, m.Fov, m.Player.Pos, m.Cam)
 	drawPathLayer(m.Grid, m.Path, m.Cam)
 	if m.Target.Active {
 		drawTargetLayer(m.Grid, m.Player.Pos, m.Target.Cursor, m.Cam)
@@ -228,6 +300,9 @@ func (m *Game) Draw() gruid.Grid {
 	}
 	if m.CharScreen {
 		drawCharScreen(m.Grid, m.Player)
+	}
+	if m.Shop.Open {
+		drawShopMenu(m.Grid, m.Player, m.Shop)
 	}
 	if m.Pause.QuitConfirm {
 		drawQuitConfirm(m.Grid, m.Pause, m.DirtyRun)
@@ -256,12 +331,19 @@ func (m *Game) playerCanActAt(p gruid.Point) bool {
 	if !m.Mapgd.Contains(p) {
 		return false
 	}
-	return utils.Cell(m.Mapgd.At(p)) != constants.Wall
+	cell := utils.Cell(m.Mapgd.At(p))
+	return cell != constants.Wall
 }
 
 func (m *Game) restart() {
 	DeleteRunSave()
 	m.MonstersKilled = 0
+	m.EchosThisRun = 0
+	m.RunEnded = false
+	m.NPCs = nil
+	m.NPCPositions = make(map[gruid.Point]*NPC)
+	m.Legacy = LegacyUI{}
+	m.Shop = ShopUI{}
 	m.Mode = GameModePlaying
 	m.Floor = 1
 	m.EntryStair = constants.Ground
@@ -283,6 +365,7 @@ func (m *Game) restart() {
 	if m.Creation.Profile != nil && m.Player != nil {
 		m.Player.ApplyCharacterProfile(*m.Creation.Profile, m)
 	}
+	m.applyMetaUpgrades()
 }
 
 func (m *Game) AddMessage(format string, args ...any) {
@@ -324,6 +407,19 @@ func (m *Game) saveRun() bool {
 func (m *Game) performQuitAction() gruid.Effect {
 	switch m.Pause.QuitAction {
 	case QuitActionSaveAndQuit:
+		if m.Mode == GameModeOverworld {
+			if m.Meta != nil {
+				m.Meta.InOverworld = true
+				m.Meta.OverworldPlayerPos = m.Player.Pos
+				if err := SaveMeta(m.Meta); err != nil {
+					m.AddMessage("Save failed: %v", err)
+					m.Pause.QuitConfirm = false
+					m.Pause.Open = true
+					return nil
+				}
+			}
+			return gruid.End()
+		}
 		if !m.saveRun() {
 			m.Pause.QuitConfirm = false
 			m.Pause.Open = true
@@ -356,7 +452,21 @@ func (m *Game) beginCharacterCreation() {
 	m.stopAuto()
 	m.Path = nil
 	m.Mode = GameModeCharacterCreation
-	m.Creation.Steps = append([]CreationStep(nil), defaultCreationSteps...)
+
+	unlocked := m.Meta.UnlockedClasses
+	if len(unlocked) == 0 {
+		unlocked = defaultUnlockedClasses
+	}
+	opts := make([]string, len(unlocked))
+	for i, c := range unlocked {
+		opts[i] = string(c)
+	}
+	m.Creation.Steps = []CreationStep{{
+		ID:          "class",
+		Title:       "Choose Your Class",
+		Description: "Select a class. More creation steps will be added later.",
+		Options:     opts,
+	}}
 	m.Creation.StepIdx = 0
 	m.Creation.Cursor = 0
 	m.Creation.Choices = make(map[string]int)
@@ -388,12 +498,214 @@ func (m *Game) advanceCharacterCreation() {
 
 func (m *Game) finishCharacterCreation() {
 	idx := m.Creation.Choices["class"]
-	classList := ClassTemplates()
-	if idx < 0 || idx >= len(classList) {
+	step := m.Creation.Steps[0]
+	if idx < 0 || idx >= len(step.Options) {
 		idx = 0
 	}
-	profile := ProfileFromClassTemplate(classList[idx])
+	tmpl, ok := ClassTemplateByName(step.Options[idx])
+	if !ok {
+		tmpl = ClassTemplates()[0]
+	}
+	profile := ProfileFromClassTemplate(tmpl)
 	m.Creation.Profile = &profile
-	m.restart()
-	m.AddMessage("You begin your journey as a %s.", profile.Class)
+
+	// Build the player with the chosen class but don't start the dungeon yet.
+	if m.Rand == nil {
+		m.Rand = rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
+	}
+	fov := rl.NewFOV(gruid.NewRange(0, 0, 1, 1)) // placeholder; overworld will reassign
+	m.Player = NewPlayer(gruid.Point{}, fov)
+	m.Player.ApplyCharacterProfile(profile, m)
+	m.applyMetaUpgrades()
+
+	m.LogPanel = NewLogPanel()
+	m.FloorCache = make(map[int]*FloorState)
+	m.StairLinks = make(map[StairEndpoint]StairEndpoint)
+	m.MonstersKilled = 0
+	m.EchosThisRun = 0
+	m.RunEnded = false
+
+	m.enterOverworld()
+	m.AddMessage("You and your companions arrive at the dungeon entrance.")
+}
+
+func (m *Game) applyMetaUpgrades() {
+	if m.Meta == nil || m.Player == nil {
+		return
+	}
+	u := m.Meta.Upgrades
+	if lvl := u[UpgradeStartingHP]; lvl > 0 {
+		bonus := lvl * 5
+		m.Player.MaxHP += bonus
+		m.Player.HP += bonus
+	}
+	if lvl := u[UpgradeStartingGold]; lvl > 0 {
+		m.Player.Gold += lvl * 10
+	}
+	if u[UpgradeStartingPotion] >= 1 {
+		if len(m.Player.Inventory) < constants.MaxInventorySize {
+			if item := NewItemByName("Health Potion", m.Rand); item != nil {
+				m.Player.Inventory = append(m.Player.Inventory, item)
+			}
+		}
+	}
+}
+
+func (m *Game) purchaseUpgrade() {
+	if m.Legacy.Cursor < 0 || m.Legacy.Cursor >= len(UpgradeCatalog) {
+		return
+	}
+	def := UpgradeCatalog[m.Legacy.Cursor]
+	current := m.Meta.Upgrades[def.ID]
+	if current >= def.MaxLevel {
+		m.Legacy.Feedback = "Already at maximum level."
+		return
+	}
+	if m.Meta.EchoShards < def.CostPerLevel {
+		m.Legacy.Feedback = fmt.Sprintf("Need %d shards (have %d).", def.CostPerLevel, m.Meta.EchoShards)
+		return
+	}
+	m.Meta.Upgrades[def.ID]++
+	m.Meta.EchoShards -= def.CostPerLevel
+	if err := SaveMeta(m.Meta); err != nil {
+		m.Legacy.Feedback = fmt.Sprintf("Save failed: %v", err)
+		return
+	}
+	m.Legacy.Feedback = fmt.Sprintf("Purchased! (%d shards remaining)", m.Meta.EchoShards)
+}
+
+func (m *Game) buyShopItem() {
+	if m.Shop.Merchant == nil {
+		return
+	}
+	stock := m.Shop.Merchant.Stock
+	if m.Shop.Cursor < 0 || m.Shop.Cursor >= len(stock) {
+		return
+	}
+	entry := &stock[m.Shop.Cursor]
+	if entry.Sold {
+		m.AddMessage("That item is already sold.")
+		return
+	}
+	if m.Player.Gold < entry.Price {
+		m.AddMessage("You can't afford that (need %d gold, have %d).", entry.Price, m.Player.Gold)
+		return
+	}
+	if len(m.Player.Inventory) >= constants.MaxInventorySize {
+		m.AddMessage("Your inventory is full.")
+		return
+	}
+	item := NewItemByName(entry.Name, m.Rand)
+	if item == nil {
+		m.AddMessage("The merchant is out of that item.")
+		return
+	}
+	m.Player.Gold -= entry.Price
+	entry.Sold = true
+	m.Player.Inventory = append(m.Player.Inventory, item)
+	m.AddMessage("You buy a %s for %d gold.", entry.Name, entry.Price)
+}
+
+func (m *Game) saveCurrentPlayerToParty() {
+	if m.Meta == nil || m.Player == nil || m.Player.Class == "" {
+		return
+	}
+	m.Meta.Party[m.Player.Class] = &PartyMember{
+		Class:     m.Player.Class,
+		Level:     m.Player.Level,
+		XP:        m.Player.XP,
+		NextXP:    m.Player.NextXP,
+		MaxHP:     m.Player.MaxHP,
+		MaxMana:   m.Player.MaxMana,
+		Equipment: m.Player.Equipment,
+	}
+}
+
+func (m *Game) recalculateEquipmentBonuses() {
+	m.Player.ArmorFlat = 0
+	m.Player.MagicResFlat = 0
+	for _, item := range m.Player.Equipment {
+		if item != nil && item.EquipStats != nil {
+			m.Player.ArmorFlat += item.EquipStats.ArmorBonus
+			m.Player.MagicResFlat += item.EquipStats.MagicResBonus
+		}
+	}
+}
+
+func (m *Game) switchToClass(target CharacterClass) {
+	m.saveCurrentPlayerToParty()
+
+	tmpl, ok := ClassTemplateByName(string(target))
+	if !ok {
+		m.AddMessage("Unknown class: %s", target)
+		return
+	}
+	profile := ProfileFromClassTemplate(tmpl)
+
+	if pm, exists := m.Meta.Party[target]; exists {
+		// Returning character — restore base class stats then overlay saved progression.
+		m.Player.Class = profile.Class
+		m.Player.STR = profile.BaseSTR
+		m.Player.INT = profile.BaseINT
+		m.Player.VIT = profile.BaseVIT
+		m.Player.DEX = profile.BaseDEX
+		m.Player.Growth = profile.Growth
+		m.Player.KnownSpells = append([]SpellID(nil), profile.StartingSpells...)
+		m.Player.Level = pm.Level
+		m.Player.XP = pm.XP
+		m.Player.NextXP = pm.NextXP
+		m.Player.MaxHP = pm.MaxHP
+		m.Player.MaxMana = pm.MaxMana
+		m.Player.Inventory = nil
+		m.Player.Dead = false
+		m.Player.KilledBy = ""
+		if pm.Equipment != nil {
+			m.Player.Equipment = pm.Equipment
+		} else {
+			m.Player.Equipment = make(map[EquipSlot]*Item)
+		}
+		m.recalculateEquipmentBonuses()
+	} else {
+		// First time playing this class — fresh character with starting items.
+		m.Player.ApplyCharacterProfile(profile, m)
+	}
+	m.Player.HP = m.Player.MaxHP
+	m.Player.Mana = m.Player.MaxMana
+
+	if err := SaveMeta(m.Meta); err != nil {
+		m.AddMessage("Warning: could not save progress: %v", err)
+	}
+
+	m.ClassSwitchPrompt = false
+	m.enterOverworld()
+	m.AddMessage("%s takes the lead.", target)
+}
+
+func (m *Game) handleRunEnd() {
+	if m.RunEnded {
+		return
+	}
+	m.RunEnded = true
+	result := RunResult{
+		Class:          m.Player.Class,
+		FloorReached:   m.Floor,
+		MonstersKilled: m.MonstersKilled,
+		KilledBy:       m.Player.KilledBy,
+		EchoEarned:     m.EchosThisRun,
+	}
+	RecordRun(result, m.Meta)
+	m.Meta.EchoShards += m.EchosThisRun
+	if err := SaveMeta(m.Meta); err != nil {
+		m.AddMessage("Warning: meta-progress could not be saved: %v", err)
+	}
+	DeleteRunSave()
+	// Player returns to the overworld on any key press (handled in input.go).
+}
+
+// returnToOverworldAfterDeath saves the player's equipment to their party slot,
+// clears the inventory bag (bag is lost on death), then enters the overworld.
+func (m *Game) returnToOverworldAfterDeath() {
+	m.saveCurrentPlayerToParty()
+	m.Player.Inventory = nil
+	m.enterOverworld()
 }

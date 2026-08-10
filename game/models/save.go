@@ -14,7 +14,7 @@ import (
 	"github.com/Momopeach1/cornball-go/game/constants"
 )
 
-const runSaveVersion = 1
+const runSaveVersion = 2
 
 // SerializedGrid is a portable encoding of rl.Grid (which has unexported fields).
 type SerializedGrid struct {
@@ -28,6 +28,7 @@ type SavedFloorState struct {
 	Mapgd      SerializedGrid
 	Monsters   []*Monster
 	FloorItems map[gruid.Point]*Item
+	NPCs       []*NPC
 }
 
 // RunSave is the on-disk representation of an in-progress run.
@@ -35,6 +36,7 @@ type RunSave struct {
 	Version        int
 	Floor          int
 	MonstersKilled int
+	EchosThisRun   int
 	Player         *Player
 	FloorCache     map[int]*SavedFloorState
 	StairLinks     map[StairEndpoint]StairEndpoint
@@ -108,6 +110,7 @@ func SaveRun(m *Game) error {
 			Mapgd:      gridToSerial(state.Mapgd),
 			Monsters:   state.Monsters,
 			FloorItems: state.FloorItems,
+			NPCs:       state.NPCs,
 		}
 	}
 
@@ -119,6 +122,7 @@ func SaveRun(m *Game) error {
 		Version:        runSaveVersion,
 		Floor:          m.Floor,
 		MonstersKilled: m.MonstersKilled,
+		EchosThisRun:   m.EchosThisRun,
 		Player:         m.Player,
 		FloorCache:     serialCache,
 		StairLinks:     m.StairLinks,
@@ -169,6 +173,8 @@ func LoadRun(m *Game) error {
 
 	m.Floor = rs.Floor
 	m.MonstersKilled = rs.MonstersKilled
+	m.EchosThisRun = rs.EchosThisRun
+	m.RunEnded = false
 	m.Player = rs.Player
 	m.StairLinks = rs.StairLinks
 	m.EntryStair = rs.EntryStair
@@ -190,10 +196,15 @@ func LoadRun(m *Game) error {
 			Mapgd:      serialToGrid(saved.Mapgd),
 			Monsters:   saved.Monsters,
 			FloorItems: saved.FloorItems,
+			NPCs:       saved.NPCs,
 		}
 		fs.MonsterPositions = make(map[gruid.Point]*Monster, len(saved.Monsters))
 		for _, mon := range saved.Monsters {
 			fs.MonsterPositions[mon.Pos] = mon
+		}
+		fs.NPCPositions = make(map[gruid.Point]*NPC, len(saved.NPCs))
+		for _, npc := range saved.NPCs {
+			fs.NPCPositions[npc.Pos] = npc
 		}
 		m.FloorCache[floor] = fs
 	}
@@ -206,6 +217,8 @@ func LoadRun(m *Game) error {
 	m.Monsters = cur.Monsters
 	m.MonsterPositions = cur.MonsterPositions
 	m.FloorItems = cur.FloorItems
+	m.NPCs = cur.NPCs
+	m.NPCPositions = cur.NPCPositions
 
 	// Rebuild non-serializable runtime state.
 	m.Rand = rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))

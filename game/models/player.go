@@ -209,6 +209,7 @@ func (p *Player) CastSpell(id SpellID, game *Game) bool {
 	if mon.HP <= 0 {
 		p.AwardXP(mon.Xp, game)
 		game.dropLoot(mon)
+		game.awardChampionShards(mon)
 		game.removeMonster(mon)
 		game.UpdateMonsters()
 		return true
@@ -223,13 +224,25 @@ func (p *Player) MovePlayer(to gruid.Point, game *Game) {
 		p.Attack(mon, game)
 		return
 	}
+	// Check for NPC - trigger dialogue instead of moving
+	if npc, exists := game.NPCPositions[to]; exists {
+		game.interactNPC(npc)
+		return
+	}
 
-	// Shift FOV range to center on new position
-	rg := gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1)
-	p.Fov.SetRange(rg.Add(to).Intersect(game.Mapgd.Range()))
 	p.Pos = to
 
-	// Update explored cells based on new FOV
+	if game.Mode == GameModeOverworld {
+		// No fog of war in overworld; check for dungeon entrance.
+		if game.stairAt(to) == constants.DungeonEntrance {
+			game.PromptEnterDungeon = true
+		}
+		return
+	}
+
+	// Update FOV and explored cells (dungeon only).
+	rg := gruid.NewRange(-constants.MaxLOS, -constants.MaxLOS, constants.MaxLOS+1, constants.MaxLOS+1)
+	p.Fov.SetRange(rg.Add(to).Intersect(game.Mapgd.Range()))
 	for _, fp := range p.Fov.SSCVisionMap(p.Pos, constants.MaxLOS, game.passable, false) {
 		if utils.Distance(fp, p.Pos) > constants.MaxLOS {
 			continue
@@ -266,6 +279,7 @@ func (p *Player) Attack(mon *Monster, game *Game) {
 	if mon.HP <= 0 {
 		p.AwardXP(mon.Xp, game)
 		game.dropLoot(mon)
+		game.awardChampionShards(mon)
 		game.removeMonster(mon)
 		game.UpdateMonsters()
 		return
